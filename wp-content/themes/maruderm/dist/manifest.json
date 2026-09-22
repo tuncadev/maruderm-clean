@@ -1,0 +1,216 @@
+{
+  "_cart-BemEHzBx.css": {
+    "file": "assets/cart-BemEHzBx.css",
+    "src": "_cart-BemEHzBx.css"
+  },
+  "_catalog-integration-BVFA-DMt.css": {
+    "file": "assets/catalog-integration-BVFA-DMt.css",
+    "src": "_catalog-integration-BVFA-DMt.css"
+  },
+  "_delivery-DqznaNss.css": {
+    "file": "assets/delivery-DqznaNss.css",
+    "src": "_delivery-DqznaNss.css"
+  },
+  "_product-card-7D5yZxrF.css": {
+    "file": "assets/product-card-7D5yZxrF.css",
+    "src": "_product-card-7D5yZxrF.css"
+  },
+  "_storefront-foundation-BSY9g9DU.css": {
+    "file": "assets/storefront-foundation-BSY9g9DU.css",
+    "src": "_storefront-foundation-BSY9g9DU.css"
+  },
+  "assets/account/index.js": {
+    "file": "assets/account-BZ0plsfj.js",
+    "name": "account",
+    "src": "assets/account/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/account-BKk7aLTY.css",
+      "assets/product-card-7D5yZxrF.css",
+      "assets/storefront-foundation-BSY9g9DU.css"
+    ]
+  },
+  "assets/bank-transfer/index.js": {
+    "file": "assets/bank-transfer-C84-0YqW.js",
+    "name": "bank-transfer",
+    "src": "assets/bank-transfer/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/bank-transfer-Do9Y7wT4.css",
+      "assets/storefront-foundation-BSY9g9DU.css"
+    ]
+  },
+  "assets/campaign-popup/index.js": {
+    "file": "assets/campaign-popup-4caRgAza.js",
+    "name": "campaign-popup",
+    "src": "assets/campaign-popup/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/campaign-popup-BjEAlXNh.css"
+    ]
+  },
+  "assets/cart/index.js": {
+    "file": "assets/cart-CWNu7T7l.js",
+    "name": "cart",
+    "src": "assets/cart/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/cart-D587KwQe.css",
+      "assets/cart-BemEHzBx.css",
+      "assets/storefront-foundation-BSY9g9DU.css"
+    ]
+  },
+  "assets/catalog/index.js": {
+    "file": "assets/catalog-CVduCRdD.js",
+    "name": "catalog",
+    "src": "assets/catalog/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/catalog-B0fYptg_.css",
+      "assets/catalog-integration-BVFA-DMt.css",
+      "assets/product-card-7D5yZxrF.css",
+      "assets/storefront-foundation-BSY9g9DU.css"
+    ]
+  },
+  "assets/checkout-result/index.js": {
+    "file": "assets/checkout-result-9OS5NOcb.js",
+    "name": "checkout-result",
+    "src": "assets/checkout-result/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/checkout-result-Sqd3iJqI.css"
+    ]
+  },
+  "assets/delivery/index.js": {
+    "file": "assets/delivery-0t7p7BzB.js",
+    "name": "delivery",
+    "src": "assets/delivery/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/delivery-z_GAPdyZ.css",
+      "assets/cart-BemEHzBx.css",
+      "assets/delivery-DqznaNss.css",
+      "assets/storefront-foundation-BSY9g9DU.css"
+    ]
+  },
+  "assets/fonts/RozetkaWeb/RozetkaWeb-Bold.woff2": {
+    "file": "assets/RozetkaWeb-Bold-02T3Aq_L.woff2",
+    "src": "assets/fonts/RozetkaWeb/RozetkaWeb-Bold.woff2"
+  },
+  "assets/fonts/RozetkaWeb/RozetkaWeb-Medium.woff2": {
+    "file": "assets/RozetkaWeb-Medium-B1G2EL2e.woff2",
+    "src": "assets/fonts/RozetkaWeb/RozetkaWeb-Medium.woff2"
+  },
+  "assets/fonts/RozetkaWeb/RozetkaWeb-Regular.woff2": {
+    "file": "assets/RozetkaWeb-Regular-D9f3z7ky.woff2",
+    "src": "assets/fonts/RozetkaWeb/RozetkaWeb-Regular.woff2"
+  },
+  "assets/footer/index.js": {
+    "file": "assets/footer-CM0aIslE.js",
+    "name": "footer",
+    "src": "assets/footer/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/footer-Du13l66L.css",
+      "assets/storefront-foundation-BSY9g9DU.css"
+    ]
+  },
+  "assets/frontend/index.js": {
+    "file": "assets/frontend-S9pStMG6.js",
+    "name": "frontend",
+    "src": "assets/frontend/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/frontend-DyIwsoyR.css"
+    ]
+  },
+  "assets/globals/index.js": {
+    "file": "assets/globals-BncEUWcP.js",
+    "name": "globals",
+    "src": "assets/globals/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/globals-14djVXlz.css"
+    ],
+    "assets": [
+      "assets/RozetkaWeb-Regular-D9f3z7ky.woff2",
+      "assets/RozetkaWeb-Medium-B1G2EL2e.woff2",
+      "assets/RozetkaWeb-Bold-02T3Aq_L.woff2"
+    ]
+  },
+  "assets/hair-analysis/index.js": {
+    "file": "assets/hair-analysis-DezhckFK.js",
+    "name": "hair-analysis",
+    "src": "assets/hair-analysis/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/hair-analysis-CGFiQa7c.css",
+      "assets/storefront-foundation-BSY9g9DU.css"
+    ]
+  },
+  "assets/home/index.js": {
+    "file": "assets/home-DwirUEjD.js",
+    "name": "home",
+    "src": "assets/home/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/home-CPM9hWcl.css",
+      "assets/catalog-integration-BVFA-DMt.css",
+      "assets/product-card-7D5yZxrF.css",
+      "assets/storefront-foundation-BSY9g9DU.css"
+    ]
+  },
+  "assets/landing-page/index.js": {
+    "file": "assets/landing-page-D9H5c1Za.js",
+    "name": "landing-page",
+    "src": "assets/landing-page/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/landing-page-DR5QRyef.css",
+      "assets/storefront-foundation-BSY9g9DU.css"
+    ]
+  },
+  "assets/legal-document/index.js": {
+    "file": "assets/legal-document-hJZz36tZ.js",
+    "name": "legal-document",
+    "src": "assets/legal-document/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/legal-document-CPjwYDKH.css",
+      "assets/storefront-foundation-BSY9g9DU.css"
+    ]
+  },
+  "assets/login/index.js": {
+    "file": "assets/login-Bga_2f4e.js",
+    "name": "login",
+    "src": "assets/login/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/login-DtLao782.css",
+      "assets/storefront-foundation-BSY9g9DU.css"
+    ]
+  },
+  "assets/payment/index.js": {
+    "file": "assets/payment-Bwxa0KT2.js",
+    "name": "payment",
+    "src": "assets/payment/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/payment-1LTq4DT2.css",
+      "assets/cart-BemEHzBx.css",
+      "assets/delivery-DqznaNss.css",
+      "assets/storefront-foundation-BSY9g9DU.css"
+    ]
+  },
+  "assets/product/index.js": {
+    "file": "assets/product-Cx7RGMLF.js",
+    "name": "product",
+    "src": "assets/product/index.js",
+    "isEntry": true,
+    "css": [
+      "assets/product-rmuf37kU.css",
+      "assets/product-card-7D5yZxrF.css",
+      "assets/storefront-foundation-BSY9g9DU.css"
+    ]
+  }
+}

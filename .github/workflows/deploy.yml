@@ -1,0 +1,128 @@
+name: Deploy production
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Fast-forward production checkout
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Configure SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${DEPLOY_SSH_KEY}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          if [ -n "${DEPLOY_KNOWN_HOSTS}" ]; then
+            printf '%s\n' "${DEPLOY_KNOWN_HOSTS}" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "${DEPLOY_PORT}" "${DEPLOY_HOST}" > ~/.ssh/known_hosts
+          fi
+
+      - name: Pull master on production
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+
+          remote_path=$(printf '%q' "${DEPLOY_PATH}")
+          ssh \
+            -i ~/.ssh/deploy_key \
+            -p "${DEPLOY_PORT}" \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "DEPLOY_PATH=${remote_path} bash -s" <<'REMOTE'
+          set -euo pipefail
+
+          if ! git -C "${DEPLOY_PATH}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            matches=()
+            for git_dir in $(find /home/citymody -maxdepth 6 -type d -name .git -print); do
+              candidate=${git_dir%/.git}
+              case "${candidate}" in
+                */.codex-backups/*|*/next-releases/*|*/deploy-incoming/*|*/wordpress-www-before-next-*) continue ;;
+              esac
+              if [ "$(git -C "${candidate}" remote get-url origin 2>/dev/null || true)" = "git@github.com:tuncadev/maruderm-clean.git" ]; then
+                matches+=("${candidate}")
+              fi
+            done
+
+            printf 'matching_checkout=%s\n' "${matches[@]}"
+
+            if [ "${#matches[@]}" -ne 1 ]; then
+              echo "Expected exactly one production Maruderm checkout; found ${#matches[@]}." >&2
+              exit 1
+            fi
+
+            DEPLOY_PATH=${matches[0]}
+            printf 'resolved_deploy_path=%s\n' "${DEPLOY_PATH}"
+          fi
+
+          cd "${DEPLOY_PATH}"
+
+          # Nginx serves static files before Apache; protect their filesystem access too.
+          chmod 700 .git
+          if [ -f .env ]; then chmod 600 .env; fi
+
+          test "$(git branch --show-current)" = "master"
+          test "$(git remote get-url origin)" = "git@github.com:tuncadev/maruderm-clean.git"
+
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "Production worktree is dirty; refusing deployment." >&2
+            git status --short >&2
+            exit 1
+          fi
+
+          before_commit=$(git rev-parse HEAD)
+          git pull --ff-only origin master
+          after_commit=$(git rev-parse HEAD)
+
+          # Keep host-local security rules outside WordPress's generated section.
+          umask 077
+          security_backup=/home/citymody/maruderm.com.ua/shared/security-backups
+          mkdir -p "$security_backup"
+          cp -p .htaccess "$security_backup/htaccess-before-${after_commit}"
+          security_temp=$(mktemp .htaccess.security.XXXXXX)
+          cat scripts/production-security.conf > "$security_temp"
+          printf '\n' >> "$security_temp"
+          sed '/^# BEGIN Maruderm security$/,/^# END Maruderm security$/d' .htaccess >> "$security_temp"
+          chmod 644 "$security_temp"
+          mv "$security_temp" .htaccess
+
+          printf 'before_commit=%s\n' "${before_commit}"
+          printf 'after_commit=%s\n' "${after_commit}"
+
+          command -v wp >/dev/null 2>&1
+          wp --path="${DEPLOY_PATH}" eval-file scripts/migrate-sunscreen-category-slugs.php
+          wp --path="${DEPLOY_PATH}" cache flush
+          REMOTE
+
+      - name: Reject public access to private files
+        run: |
+          set -euo pipefail
+          for path in /.env /.env.local /.git/HEAD /.git/config /.git/index; do
+            status=$(curl --silent --show-error --max-time 15 --output /dev/null \
+              --write-out '%{http_code}' "https://wp.maruderm.com.ua${path}")
+            case "$status" in
+              403|404) printf 'Private path blocked: %s (%s)\n' "$path" "$status" ;;
+              *) printf 'Private path is not blocked: %s (%s)\n' "$path" "$status" >&2; exit 1 ;;
+            esac
+          done
