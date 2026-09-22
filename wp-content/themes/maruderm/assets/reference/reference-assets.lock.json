@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "manifest": "src/reference-assets.json",
+  "manifestSha256": "082665f6c61494f3f54b3b838abd59a5dc7e105a3a8085923c5145044163f5b7",
+  "sourceRepository": "maruderm.html",
+  "styles": [
+    {
+      "source": "assets/styles/base/storefront-foundation.css",
+      "target": "storefront-foundation.css",
+      "sha256": "32abfda4c661169af2a7edece00ad14f7ab564f788f82210e1965928f34868e1"
+    },
+    {
+      "source": "assets/styles/components/product.css",
+      "target": "product.css",
+      "sha256": "cf056caaedb329eecd10a299cf745706226f9c254619b8c9de566487b77b72f7"
+    },
+    {
+      "source": "assets/styles/components/product-card.css",
+      "target": "product-card.css",
+      "sha256": "a0a782febf80f581a3dd122c74bb91e25c7fcd0fe7b256b186abaeac965b4e83"
+    },
+    {
+      "source": "assets/styles/components/catalog-categories.css",
+      "target": "catalog-categories.css",
+      "sha256": "d84115e12f445ca4436087d798c7f18f7bcd5d5b2cc88af50913bd730e56e0c0"
+    },
+    {
+      "source": "assets/styles/components/account.css",
+      "target": "account.css",
+      "sha256": "2b0b58297f475817364f5d222a5b928cf1b7893e3a08bea65c43d4f7cd508b8f"
+    },
+    {
+      "source": "assets/styles/components/bank-transfer.css",
+      "target": "bank-transfer.css",
+      "sha256": "a5148baafc865128a08e79600b8eddee2cdef5c30f78bb7dc5d9853ffa78d205"
+    },
+    {
+      "source": "assets/styles/components/cart.css",
+      "target": "cart.css",
+      "sha256": "2fc88aded2d48686f922bd215f5c7134c85a3ef9016a0b553283d3cf028591fb"
+    },
+    {
+      "source": "assets/styles/components/delivery.css",
+      "target": "delivery.css",
+      "sha256": "95bef75e6a2d793b009c6b9e62a356fe7f63f0e642c1e778853fa39a00a4619d"
+    },
+    {
+      "source": "assets/styles/components/footer.css",
+      "target": "footer.css",
+      "sha256": "52c29af3a57674944e388f9133541f956a4f84b1c37f917e6c31ca35811f4e9e"
+    },
+    {
+      "source": "assets/styles/components/header.css",
+      "target": "header.css",
+      "sha256": "e7f58944f91acac0479f202648b7054c40bc448546153af897ee7df441daa1b8"
+    },
+    {
+      "source": "assets/styles/components/hair-analysis.css",
+      "target": "hair-analysis.css",
+      "sha256": "6dbbdcc4957566f921e5628c225d883e35cdf40c8e1838d562708da1005aef28"
+    },
+    {
+      "source": "assets/styles/components/home.css",
+      "target": "home.css",
+      "sha256": "8e5bceb6f38544fc34d8cd867084b430189371f59a618395530e7b1566c207f1"
+    },
+    {
+      "source": "assets/styles/components/login.css",
+      "target": "login.css",
+      "sha256": "1ee412e949c3962da60aca0db670ab7cd3c162d1070e661e53b52ffeec574929"
+    },
+    {
+      "source": "assets/styles/components/legal-document.css",
+      "target": "legal-document.css",
+      "sha256": "a6ecca226bc2c7bb2444007a914f26fa4afabaa4f907f4254e0d5bc52c3e603a"
+    },
+    {
+      "source": "assets/styles/components/campaign-popup.css",
+      "target": "campaign-popup.css",
+      "sha256": "9ec5837f4cf0a95aa06a71a1911c1c9e95d414c9d30ebcf4cf0ed6d3669295da"
+    },
+    {
+      "source": "assets/styles/components/payment.css",
+      "target": "payment.css",
+      "sha256": "fd77b11bdc57ef1f894a5bede5fdc5d0c9cc2eb34dd62e47668cfa1045c6c691"
+    },
+    {
+      "source": "assets/styles/components/error-page.css",
+      "target": "error-page.css",
+      "sha256": "d799e3f7fc4affc8f8d23d47abc31b1c248ec9b0439d04c234cc63f59f7c7190"
+    },
+    {
+      "source": "assets/styles/components/routine-products.css",
+      "target": "routine-products.css",
+      "sha256": "65664d4d2a9a1288ff1c1f9ed446c5a18d47b0ce826e9c960d28731c571aab76"
+    },
+    {
+      "source": "assets/styles/components/product-section-templates.css",
+      "target": "product-section-templates.css",
+      "sha256": "5bc14ebf844e4c4601a01e6135b1ef40da733914f1bf8fb638f6d2197f95bb7b"
+    },
+    {
+      "source": "assets/styles/components/product-section-templates-responsive.css",
+      "target": "product-section-templates-responsive.css",
+      "sha256": "35dcfdea5ee39144ad9f143f2a529523c05159684e432022f65a1177d63c181a"
+    },
+    {
+      "source": "assets/styles/components/cta-templates.css",
+      "target": "cta-templates.css",
+      "sha256": "7836046000e31505e6d593a6624291f509da1379d93ecffff9b3a036da4cda1d"
+    },
+    {
+      "source": "assets/styles/components/email-templates.css",
+      "target": "email-templates.css",
+      "sha256": "092a9f89478b554590c4f8396aa7b726dbc8892a39571a5deaad65c21871d204"
+    }
+  ]
+}

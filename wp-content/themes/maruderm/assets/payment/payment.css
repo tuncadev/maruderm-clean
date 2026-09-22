@@ -1,0 +1,87 @@
+body.woocommerce-checkout #content.site-content {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+body.woocommerce-checkout #content.site-content > .martfury-container,
+body.woocommerce-checkout #content.site-content > .container {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+}
+
+.payment-methods {
+  margin-bottom: 0;
+}
+
+.payment-panel {
+  margin-top: 13px;
+}
+
+.payment-consent {
+  padding: 4px 4px 4px 2px;
+}
+
+.payment-consent > label {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  align-items: start;
+  gap: 11px;
+  cursor: pointer;
+}
+
+.payment-consent input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+}
+
+.payment-consent label > span {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  place-items: center;
+}
+
+.payment-consent input:checked + span {
+  border-color: var(--purple);
+  background: var(--purple);
+}
+
+.payment-consent input:checked + span::after {
+  width: 9px;
+  height: 5px;
+  border-bottom: 2px solid #fff;
+  border-left: 2px solid #fff;
+  content: "";
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.payment-consent.has-error label > span,
+.payment-consent.woocommerce-invalid label > span {
+  border-color: #d8586d;
+  box-shadow: 0 0 0 3px rgba(216, 88, 109, 0.09);
+}
+
+.payment-form__actions > button:disabled {
+  cursor: wait;
+  opacity: 0.62;
+  transform: none;
+}
+
+.payment-plugin-shadow {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.payment-form > .woocommerce-NoticeGroup,
+.payment-form > .woocommerce-error {
+  margin: 0;
+}
