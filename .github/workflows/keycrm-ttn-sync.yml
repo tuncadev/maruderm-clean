@@ -64,7 +64,7 @@ jobs:
               case "${candidate}" in
                 */.codex-backups/*|*/next-releases/*|*/deploy-incoming/*|*/wordpress-www-before-next-*) continue ;;
               esac
-              if [ "$(git -C "${candidate}" remote get-url origin 2>/dev/null || true)" = "git@github.com:tuncadev/maruderm-clean.git" ]; then
+              if [ "$(git -C "${candidate}" remote get-url origin 2>/dev/null || true)" = "https://github.com/tuncadev/maruderm.git" ]; then
                 matches+=("${candidate}")
               fi
             done

@@ -70,7 +70,6 @@ ehthumbs.db
 Desktop.ini
 .phpcs.cache
 
-
 # Private runtime data and local agent state
 .agents/
 .codex/
