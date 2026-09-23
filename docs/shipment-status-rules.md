@@ -32,23 +32,21 @@ These are shipment/order rules, not payment, refund, or fiscal-receipt rules. Th
 - Logs: WooCommerce sources maruderm-keycrm-ttn-status-sync and maruderm-keycrm-status-webhook.
 - Never export a local database into production. Apply any required targeted configuration changes over SSH or manually.
 
-## Rozetka: prepared, not active
+## Rozetka: source 7 and split ownership
 
-No Rozetka source exists in this workspace as of 2026-09-07. Native source creation returned HTTP 500 from /sources with both saved API credentials and the saved owner login. The authorization button did not complete a connection. Existing sources were preserved; do not report Rozetka synchronization as enabled.
+Live source 7 was verified on 2026-09-23. The September 7 connection failure is historical.
+KeyCRM controls preparation; Rozetka controls delivery, completion, and cancellation.
+See [the complete policy and all 86 IDs](rozetka-status-sync.md).
 
-After a successful owner-authorized connection, let historical orders finish importing BEFORE enabling outbound mappings. Then configure the following proposed sequence, confirming the exact available labels and transition constraints in the live source:
+The native source uses explicit early-stage mappings only. Delivery/terminal groups
+have no outbound mapping, preventing echo writes and fabricated cancellation reasons.
+Tracking transmission is limited to stages 8 and 9. Existing TTNs are preserved.
+The dedicated reconciler uses the existing five-minute host hook, fresh identity/status
+reads, source7 scoping, terminal-conflict protection and status-only KeyCRM updates.
+The generic carrier reconciler skips source7 when the dedicated reconciler is enabled.
 
-| KeyCRM stage | Rozetka stage |
-| --- | --- |
-| New | Processing by manager |
-| Confirmed | Assembling; details confirmed |
-| TTN created | Keep assembling; transmit TTN only after the preceding stage |
-| Ready to send | Handed to delivery service; TTN required |
-| Departing | Delivering |
-| Completed | Order fulfilled |
-| Canceled | Use the actual permitted cancellation reason; do not invent buyer refusal |
-
-Do not skip Rozetka stages, blindly resend a TTN, change stock/prices, or replay old orders into New. Native source rules are dashboard-managed and are not writable through KeyCRM OpenAPI 1.2.0.
+Run `php scripts/test-rozetka-status-sync.php` before release. Enable only after
+source mappings and project credentials are verified. No database synchronization.
 
 References:
 - https://help.keycrm.app/uk/integrations-with-delivery-services/automatic-change-of-order-status-with-delivery-status

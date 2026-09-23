@@ -183,6 +183,11 @@ final class Maruderm_KeyCRM_TTN_Status_Synchronizer
 
     private function target_status(array $order): ?int
     {
+        // Rozetka owns delivery outcomes; carrier history must not bypass its exception policy.
+        if ((int) ($order['source_id'] ?? 0) === 7
+            && get_option('maruderm_rozetka_status_sync_enabled', false)) {
+            return null;
+        }
         $current = $this->status_id($order);
 
         if ($this->tracking_code($order) === '' || ! in_array($current, self::ACTIVE_STATUS_IDS, true)) {

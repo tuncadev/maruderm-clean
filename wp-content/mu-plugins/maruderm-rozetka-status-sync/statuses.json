@@ -1,0 +1,690 @@
+{
+  "1": {
+    "name_uk": "Нове замовлення",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "2": {
+    "name_uk": "Комплектується. Дані підтверджені",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "3": {
+    "name_uk": "Передано до служби доставки",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "4": {
+    "name_uk": "Доставляється",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "5": {
+    "name_uk": "Очікує в пункті самовивозу",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "6": {
+    "name_uk": "Замовлення виконано",
+    "group": 2,
+    "active": true,
+    "action": "sync",
+    "target": 12,
+    "reason": "Замовлення виконано"
+  },
+  "7": {
+    "name_uk": "Не оброблено продавцем протягом дня",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "10": {
+    "name_uk": "Відправлення протерміновано",
+    "group": 3,
+    "active": false,
+    "action": "review",
+    "target": null,
+    "reason": "Застарілий статус — не використовувати для нових переходів"
+  },
+  "11": {
+    "name_uk": "Не прийшов за замовленням",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "12": {
+    "name_uk": "Відмова при отриманні",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "13": {
+    "name_uk": "Скасовано адміністратором",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "15": {
+    "name_uk": "Некоректна ТТН",
+    "group": 1,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "16": {
+    "name_uk": "Немає в наявності/ брак",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "17": {
+    "name_uk": "Не влаштовують умови оплати",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "18": {
+    "name_uk": "Не вдалося зв'язатися",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "19": {
+    "name_uk": "Замовлення повернено",
+    "group": 3,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "20": {
+    "name_uk": "Товар не підходить за характеристиками",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "24": {
+    "name_uk": "Скасування. Не влаштовує доставка",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "25": {
+    "name_uk": "Тестове замовлення",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "26": {
+    "name_uk": "Обробляється менеджером",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "27": {
+    "name_uk": "Потребує доукомплектації",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "28": {
+    "name_uk": "Неправильні контактні дані",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "29": {
+    "name_uk": "Ціна змінилася",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "30": {
+    "name_uk": "Вичерпано термін резерву",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "31": {
+    "name_uk": "Скасування. Створено дублююче замовлення",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "32": {
+    "name_uk": "Скасування. Не влаштовує розгрупування замовлення",
+    "group": 3,
+    "active": false,
+    "action": "review",
+    "target": null,
+    "reason": "Застарілий статус — не використовувати для нових переходів"
+  },
+  "33": {
+    "name_uk": "Умови доставки не влаштовують",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "34": {
+    "name_uk": "Скасування. Не влаштовує перевізник, спосіб доставки",
+    "group": 3,
+    "active": false,
+    "action": "review",
+    "target": null,
+    "reason": "Застарілий статус — не використовувати для нових переходів"
+  },
+  "35": {
+    "name_uk": "Скасування. Не влаштовує термін доставки",
+    "group": 3,
+    "active": false,
+    "action": "review",
+    "target": null,
+    "reason": "Застарілий статус — не використовувати для нових переходів"
+  },
+  "36": {
+    "name_uk": "Скасування. Клієнт хоче безготівкову оплату. У продавця немає такої можливості",
+    "group": 3,
+    "active": false,
+    "action": "review",
+    "target": null,
+    "reason": "Застарілий статус — не використовувати для нових переходів"
+  },
+  "37": {
+    "name_uk": "Передоплата не влаштовує",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "38": {
+    "name_uk": "Не влаштовує товар",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "39": {
+    "name_uk": "Скасування. Не підійшли характеристики товару (колір, розмір)",
+    "group": 3,
+    "active": false,
+    "action": "review",
+    "target": null,
+    "reason": "Застарілий статус — не використовувати для нових переходів"
+  },
+  "40": {
+    "name_uk": "Клієнт передумав",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "41": {
+    "name_uk": "Скасування. Придбав на іншому сайті",
+    "group": 3,
+    "active": false,
+    "action": "review",
+    "target": null,
+    "reason": "Застарілий статус — не використовувати для нових переходів"
+  },
+  "42": {
+    "name_uk": "Немає в наявності",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "43": {
+    "name_uk": "Брак",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "44": {
+    "name_uk": "Скасування. Фейкове замовлення",
+    "group": 3,
+    "active": false,
+    "action": "review",
+    "target": null,
+    "reason": "Застарілий статус — не використовувати для нових переходів"
+  },
+  "45": {
+    "name_uk": "Скасовано покупцем",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "46": {
+    "name_uk": "Відновлено під час продзвонювання",
+    "group": 2,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "47": {
+    "name_uk": "Планується повторний дзвінок",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "48": {
+    "name_uk": "Обробляється менеджером (2-й раз не вдалось зв'язатися)",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "49": {
+    "name_uk": "Повторне замовлення",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "50": {
+    "name_uk": "Клієнт не оплатив",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "51": {
+    "name_uk": "У кредиті відмовлено",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "52": {
+    "name_uk": "Нове замовлення за 1 клік",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "53": {
+    "name_uk": "Очікує підтвердження клієнтом",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "54": {
+    "name_uk": "Опрацьовано автоматично",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "55": {
+    "name_uk": "Очікує отримання оплати",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "56": {
+    "name_uk": "Комплектується перевізником",
+    "group": 1,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "57": {
+    "name_uk": "Заплановано доставку",
+    "group": 1,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "58": {
+    "name_uk": "Передано до служби доставки в Польщі",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "59": {
+    "name_uk": "На митному контролі",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "60": {
+    "name_uk": "Передано до служби доставки в Україні",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "61": {
+    "name_uk": "Заплановано передачу перевізникові",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "62": {
+    "name_uk": "Змінено дату видачі",
+    "group": 1,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "63": {
+    "name_uk": "Обробляється службою доставки",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "64": {
+    "name_uk": "Доставляється в місто отримувача",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "65": {
+    "name_uk": "Перебуває в місті отримувача",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "66": {
+    "name_uk": "Перебуває в місті отримувача",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "67": {
+    "name_uk": "Видано кур'єру в місті отримувача",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "68": {
+    "name_uk": "Отримано частково",
+    "group": 2,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "69": {
+    "name_uk": "Змінено дату чи адресу доставки",
+    "group": 1,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "70": {
+    "name_uk": "Планується повторний дзвінок (old)",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "71": {
+    "name_uk": "Скасування. Товар повернувся",
+    "group": 3,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "72": {
+    "name_uk": "Скасування. Здійснено повернення коштів",
+    "group": 3,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "73": {
+    "name_uk": "У черзі на отримання",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "74": {
+    "name_uk": "Сьогодні закінчується термін резерву",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "75": {
+    "name_uk": "Скасування. Скасовано КЦ",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "76": {
+    "name_uk": "Очікує клієнта у почтоматі",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "77": {
+    "name_uk": "Скасування. Відмовлено банком",
+    "group": 3,
+    "active": true,
+    "action": "sync",
+    "target": 19,
+    "reason": "Скасовано; причина збережена в Rozetka"
+  },
+  "78": {
+    "name_uk": "Змінено час видачі",
+    "group": 1,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "79": {
+    "name_uk": "Очікує модерації КЦ",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "80": {
+    "name_uk": "Очікує отримання від продавця",
+    "group": 1,
+    "active": true,
+    "action": "keycrm_owned",
+    "target": null,
+    "reason": "Підготовчий етап контролюється в KeyCRM"
+  },
+  "81": {
+    "name_uk": "Прийнято від продавця",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "82": {
+    "name_uk": "Знаходиться в РЦ",
+    "group": 1,
+    "active": true,
+    "action": "sync",
+    "target": 10,
+    "reason": "Доставляється"
+  },
+  "83": {
+    "name_uk": "Буде повернено відправнику",
+    "group": 4,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "84": {
+    "name_uk": "Знаходиться у точці для повернення",
+    "group": 4,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "85": {
+    "name_uk": "Повернено продавцю",
+    "group": 3,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "86": {
+    "name_uk": "Очікується повернення товару",
+    "group": 2,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "87": {
+    "name_uk": "Виконано. Минув термін обробки",
+    "group": 2,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "88": {
+    "name_uk": "Втрачена перевізником",
+    "group": 3,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "89": {
+    "name_uk": "Повернення доставляється до розподільчого центру",
+    "group": 4,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "90": {
+    "name_uk": "Повернення знаходиться у розподільчому центрі",
+    "group": 4,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "91": {
+    "name_uk": "Доставляється у точку повернення",
+    "group": 4,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  },
+  "92": {
+    "name_uk": "Планується повернення",
+    "group": 2,
+    "active": true,
+    "action": "review",
+    "target": null,
+    "reason": "Повернення, часткове отримання або виняток — потрібна перевірка"
+  }
+}
