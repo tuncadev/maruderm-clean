@@ -85,6 +85,9 @@ final class Maruderm_Rozetka_Status_Client
 
     private function request(string $method, string $url, string $token, ?array $body = null): array
     {
+        if (get_transient('maruderm_rozetka_status_backoff')) {
+            throw new RuntimeException('API HTTP 429: очікування перед повторною перевіркою', 429);
+        }
         $wait = 1.1 - (microtime(true) - $this->last_request);
         if ($wait > 0) { usleep((int) ($wait * 1000000)); }
         $this->last_request = microtime(true);
@@ -98,6 +101,11 @@ final class Maruderm_Rozetka_Status_Client
         $response = wp_remote_request($url, $args);
         if (is_wp_error($response)) { throw new RuntimeException('Помилка з’єднання з API'); }
         $code = wp_remote_retrieve_response_code($response);
+        if ($code === 429) {
+            $retry = (string) wp_remote_retrieve_header($response, 'retry-after');
+            $seconds = ctype_digit($retry) ? (int) $retry : max(0, (int) strtotime($retry) - time());
+            set_transient('maruderm_rozetka_status_backoff', true, max(300, $seconds));
+        }
         if ($code < 200 || $code >= 300) { throw new RuntimeException('API HTTP ' . $code, $code); }
         $data = json_decode(wp_remote_retrieve_body($response), true);
         if (! is_array($data)) { throw new RuntimeException('Некоректна відповідь API'); }

@@ -106,12 +106,17 @@ function get_option($name, $default = false) {
     return ['api_key' => 'fixture'];
 }
 function absint($value) { return abs((int) $value); }
-function get_transient($name) { return ''; }
-function set_transient($name, $value, $ttl) { check($ttl === 43200, 'Bounded auth cache'); }
+function get_transient($name) { return $name === 'maruderm_rozetka_status_backoff' ? ($GLOBALS['backoff'] ?? false) : ''; }
+function set_transient($name, $value, $ttl) {
+    if ($name === 'maruderm_rozetka_status_backoff') {
+        check($ttl === 730, 'Honor Retry-After beyond the next cron run'); $GLOBALS['backoff'] = true;
+    } else { check($ttl === 43200, 'Bounded auth cache'); }
+}
 function wp_json_encode($data) { return json_encode($data); }
 function is_wp_error($data) { return false; }
 function wp_remote_retrieve_response_code($data) { return $data['code']; }
 function wp_remote_retrieve_body($data) { return json_encode($data['data']); }
+function wp_remote_retrieve_header($data, $name) { return '730'; }
 function wp_remote_request($url, $args) {
     $GLOBALS['http_calls'][] = [$url, $args];
     (new ReflectionProperty(Maruderm_Rozetka_Status_Client::class, 'last_request'))->setValue($GLOBALS['http_client'], 0);
@@ -137,6 +142,9 @@ check($http_client->order('906635623')['status'] === 6 && count($http_calls) ===
 $http_responses = [['code' => 429, 'data' => []]]; $http_calls = [];
 try { $http_client->order('906635623'); check(false, '429 must stop'); }
 catch (RuntimeException $e) { check($e->getCode() === 429 && count($http_calls) === 1, '429 stops without immediate retry'); }
+try { $http_client->order('906635623'); check(false, 'Backoff must prevent subsequent requests'); }
+catch (RuntimeException $e) { check($e->getCode() === 429 && count($http_calls) === 1, 'Persisted backoff prevents another runner requesting early'); }
+$backoff = false;
 $http_responses = [['code' => 503, 'data' => []]]; $http_calls = [];
 try { $http_client->crm('PUT', '/order/20', ['status_id' => 12]); check(false, 'Write failure must stop'); }
 catch (RuntimeException $e) { check($e->getCode() === 503 && count($http_calls) === 1, 'Ambiguous write never retried'); }
