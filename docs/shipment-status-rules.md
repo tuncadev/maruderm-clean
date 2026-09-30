@@ -83,3 +83,23 @@ TTN Created, Ready to Send, Departing, Paid, and terminal stages remain unchange
 on payment confirmation. Repeated payment callbacks do not repeat the transition.
 Validate with `php scripts/test-bidirectional-status.php` and
 `php scripts/test-cod-payment-sync.php`.
+
+## COD receipt reconciliation
+
+`keycrm-cod-payment-sync.php` runs at priority 30 on the existing five-minute
+host hook. It paginates website source2 orders, including completed orders,
+and checks exact Woo/CRM identity, COD method, UAH totals and the single existing
+full payment. Split, missing, canceled, mismatched or partial payments require review.
+Only explicit carrier `cash_recived` history matching the current TTN, or a CRM
+payment already marked `paid`, confirms payment automatically. Delivered and
+COD-transfer-pending shipments alone never assert payment.
+
+The existing payment is updated and read back before recording Woo `date_paid`.
+Fulfillment stage, stock and transaction IDs are preserved. Shared per-order locks,
+fresh reads and idempotent retries recover API failures without creating payments.
+The batch cursor is `maruderm_keycrm_cod_payment_sync_state`; warnings use
+`maruderm-keycrm-cod-payment-sync`. Explicitly owner-confirmed completed-order repairs
+can use `reconcileOrder($wooId, true)` via targeted WP-CLI after a before-state backup.
+The scheduler never supplies that override. No refund, receipt or TTN is created.
+
+Validate with `php scripts/test-cod-payment-reconciliation.php`.
