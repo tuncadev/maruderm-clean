@@ -37,7 +37,10 @@ final class Maruderm_KeyCRM_Order_Status_Sync
         if (count($matches) === 1) return $matches[0];
         if (count($matches) > 1) return 0;
         $aliases = apply_filters('maruderm_keycrm_native_status_map', [
-            'pending' => 1, 'processing' => 2, 'on-hold' => 4,
+            // Gateways use Processing for accepted COD checkouts, before a
+            // manager has confirmed the details. Only the explicit Confirmed
+            // custom status represents CRM stage 2; recorded payment uses 20.
+            'pending' => 1, 'processing' => 1, 'on-hold' => 4,
             'completed' => 12, 'cancelled' => 19,
         ]);
         $id = (int) ($aliases[$status] ?? 0);

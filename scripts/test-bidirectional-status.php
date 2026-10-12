@@ -95,7 +95,7 @@ foreach(Maruderm_KeyCRM_Status_Config::instance()->mappings() as $id=>$m) {
     check(Maruderm_KeyCRM_Order_Status_Sync::target($order->get_status())===$id, 'Inbound state matches');
     check(count(array_filter($calls,fn($c)=>$c[0]==='PUT'))===0, 'Inbound must not echo outbound');
 }
-foreach(['pending'=>1,'processing'=>2,'on-hold'=>4,'completed'=>12,'cancelled'=>19] as $slug=>$id) {
+foreach(['pending'=>1,'processing'=>1,'on-hold'=>4,'completed'=>12,'cancelled'=>19] as $slug=>$id) {
     resetCase($slug);$sync->changed(1,'old',$slug,$order);check($remote['status']['id']===$id,'Native alias '.$slug);
 }
 foreach(['failed','refunded','checkout-draft'] as $slug) {
@@ -119,6 +119,14 @@ $vendor=new WC_Keycrm_Base();$payment=new Maruderm_KeyCRM_Order_Payment_Sync();
 add_action('woocommerce_order_status_changed',[$vendor,'update_order_status'],11,4);add_action('woocommerce_order_status_changed',[$payment,'handle_status_change'],20,4);add_action('woocommerce_payment_complete',[$payment,'handle_payment_complete'],20);
 $sync->separatePayments();check(empty($wp_filter['woocommerce_order_status_changed']->callbacks[11])&&empty($wp_filter['woocommerce_order_status_changed']->callbacks[20]),'Stage callbacks cannot change payment');check(!empty($wp_filter['woocommerce_payment_complete']->callbacks[20]),'Real payment completion remains');
 echo "PASS: nine stages both directions, native aliases, unmapped statuses, loop/identity/terminal guards, retries, locks, payment isolation\n";
+
+resetCase('processing', 1);
+$sync->created($order);
+check($remote['status']['id'] === 1, 'New COD checkout stays New in CRM');
+check(!array_filter($calls, fn($c) => $c[0] === 'PUT'), 'Accepted checkout must not imply confirmed details');
+resetCase('confirmed', 1);
+$sync->changed(1, 'processing', 'confirmed', $order);
+check($remote['status']['id'] === 2, 'Explicit manager confirmation still advances to Confirmed');
 
 foreach (['pending','processing','on-hold','keycrm-new','confirmed','wait-prepayment'] as $stage) {
     resetCase($stage, 2);

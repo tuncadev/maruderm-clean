@@ -57,7 +57,7 @@ Validation on 2026-09-07: KeyCRM order 5 is completed (12); linked website order
 
 ## Bidirectional website order-stage synchronization
 
-The `Maruderm_KeyCRM_Order_Status_Sync` adapter adds WooCommerce-to-KeyCRM order-stage writes. It inverts each explicitly included custom mapping: New1, Confirmed2, Waiting for Prepayment4, TTN Created8, Ready to Send9, Departing10, Completed12, Cancelled19, Paid20. Native aliases are pending→1, processing→2, on-hold→4, completed→12, cancelled→19; `maruderm_keycrm_native_status_map` can override explicit aliases. Failed and Refunded have no exact CRM stage: preserve and flag them for mapping review. Drafts are not CRM workflow stages.
+The `Maruderm_KeyCRM_Order_Status_Sync` adapter adds WooCommerce-to-KeyCRM order-stage writes. It inverts each explicitly included custom mapping: New1, Confirmed2, Waiting for Prepayment4, TTN Created8, Ready to Send9, Departing10, Completed12, Cancelled19, Paid20. Native aliases are pending→1, processing→1, on-hold→4, completed→12, cancelled→19; `maruderm_keycrm_native_status_map` can override explicit aliases. Processing means the checkout was accepted, including unpaid COD; it does not confirm customer details. Stage2 requires the explicit `confirmed` status. Failed and Refunded have no exact CRM stage: preserve and flag them for mapping review. Drafts are not CRM workflow stages.
 
 Only `status_id` is sent for order-stage updates. The vendor payment-update-on-status callback and the custom payment status-change callback are removed; actual `woocommerce_payment_complete` handling remains. KeyCRM's own cancellation/automation may update its payment entry; a status API call is not a charge/refund operation. Do not promise unchanged payment metadata merely because no payment endpoint was called.
 
@@ -77,7 +77,7 @@ New, Confirmed, Waiting for Prepayment, or their native aliases to configured
 KeyCRM stage 20 / WooCommerce `keycrm-20`. The existing outbound adapter performs
 identity validation, status-only writes, and retry bookkeeping. No payment is
 created by this stage transition. Processing without recorded payment remains
-Confirmed, which preserves unpaid COD behavior.
+New, which preserves unpaid COD behavior without asserting confirmed details.
 
 TTN Created, Ready to Send, Departing, Paid, and terminal stages remain unchanged
 on payment confirmation. Repeated payment callbacks do not repeat the transition.
@@ -103,3 +103,38 @@ can use `reconcileOrder($wooId, true)` via targeted WP-CLI after a before-state 
 The scheduler never supplies that override. No refund, receipt or TTN is created.
 
 Validate with `php scripts/test-cod-payment-reconciliation.php`.
+
+## Order acceptance and SMS rules
+
+Live settings corrected on 2026-10-12. Website native Processing maps to New1;
+only explicit Confirmed2 asserts checked customer details. Payment confirmation
+still advances eligible early stages to Paid20. Existing orders are not restaged.
+
+KeyCRM triggers 11 and 12 use the active TurboSMS channel4, and both are limited
+to website2, Prom3 and Rozetka7. Trigger11 uses New1 only, template3 and the
+absence of guard tag1 (`SMS: прийняття — оброблено`). Trigger12 uses ReadyToSend9
+only, requires `shipping.tracking_code` to be present, uses template4 and the
+absence of guard tag2 (`SMS: готовність до відправлення — оброблено`). Its existing
+template says the parcel is ready to ship, so TTNCreated8 alone must not send it.
+Both triggers dispatch the message and add their respective guard tag. These
+tags suppress subsequent ordinary stage re-entry; they record automation
+processing, not a carrier/SMS delivery receipt. Investigate failed messages in
+KeyCRM/TurboSMS before removing a guard tag for a deliberate retry. Native
+multiple-action triggers do not provide a verified cross-service atomic
+exactly-once delivery guarantee. Do not backfill messages or cycle customer
+orders to test this configuration.
+
+Website status trigger1 posts to the WordPress backend at
+`https://wp.maruderm.com.ua/wp-json/keycrm/v1/webhook`, with its existing secret.
+Both event selection and status conditions include 1/2/4/8/9/10/12/19/20 and
+remain scoped to source2. Storefront domains must never be webhook receivers.
+Never put the secret-bearing URL in documentation or logs.
+
+Rozetka source7 has explicit mappings 1→26, 2→2, 4→55, 20→2, 8→2 and 9→3;
+all group defaults and delivery/terminal outbound mappings are empty. TTN
+transmission is enabled only at 8/9. Source3's existing Prom mappings remain
+unchanged. Read-back verification must compare effective mappings: KeyCRM may
+omit groups whose only value is an empty default.
+
+Native configuration reference:
+https://help.keycrm.app/uk/process-automation-api-and-more/avutomation-in-keycrm
