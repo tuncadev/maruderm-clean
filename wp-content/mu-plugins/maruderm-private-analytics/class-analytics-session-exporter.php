@@ -24,8 +24,8 @@ final class AnalyticsSessionExporter
 
     public function export(): void
     {
-        if (! current_user_can('manage_woocommerce')) {
-            wp_die(esc_html__('You do not have permission to perform this action.'));
+        if (! AnalyticsAccess::canExport()) {
+            wp_die(esc_html__('You do not have permission to perform this action.', 'maruderm-analytics'));
         }
 
         check_admin_referer(self::ACTION);
@@ -34,9 +34,9 @@ final class AnalyticsSessionExporter
 
         try {
             $workbook = new AnalyticsXlsxWriter(
-                'Sessions',
-                ['Session', 'Type', 'Started (UTC)', 'Last activity (UTC)', 'Source', 'Referrer host', 'Entry', 'Exit', 'Pages', 'Actions'],
-                [14, 12, 20, 20, 12, 30, 40, 40, 8, 9]
+                __('Sessions', 'maruderm-analytics'),
+                [__('Session', 'maruderm-analytics'), __('Type', 'maruderm-analytics'), __('Started (UTC)', 'maruderm-analytics'), __('Last activity (UTC)', 'maruderm-analytics'), __('Source', 'maruderm-analytics'), __('Referrer host', 'maruderm-analytics'), __('Page Title', 'maruderm-analytics'), __('Entry', 'maruderm-analytics'), __('Exit', 'maruderm-analytics'), __('Pages', 'maruderm-analytics'), __('Actions', 'maruderm-analytics')],
+                [14, 12, 20, 20, 12, 30, 45, 40, 40, 8, 9]
             );
 
             for ($offset = 0; ($sessions = $this->repository->sessions($filter, self::BATCH_SIZE, $offset)) !== []; $offset += self::BATCH_SIZE) {
@@ -44,11 +44,12 @@ final class AnalyticsSessionExporter
                     $host = (string) $session['referrer_host'];
                     $workbook->addRow([
                         substr((string) $session['session_hash'], 0, 10),
-                        (int) $session['logged_in'] === 1 ? 'Logged in' : 'Anonymous',
+                        (int) $session['logged_in'] === 1 ? __('Logged in', 'maruderm-analytics') : __('Anonymous', 'maruderm-analytics'),
                         (string) $session['started_at'],
                         (string) $session['ended_at'],
                         AnalyticsTrafficSource::label(AnalyticsTrafficSource::classify($host)),
                         $host,
+                        AnalyticsEntryPage::title((string) $session['entry_path']),
                         (string) $session['entry_path'],
                         (string) $session['exit_path'],
                         (int) $session['pages'],

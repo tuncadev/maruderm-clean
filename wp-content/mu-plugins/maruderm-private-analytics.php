@@ -9,6 +9,9 @@ if (! defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/maruderm-private-analytics/class-analytics-access.php';
+require_once __DIR__ . '/maruderm-private-analytics/class-analytics-i18n.php';
+require_once __DIR__ . '/maruderm-private-analytics/class-analytics-entry-page.php';
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-traffic-source.php';
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-session-filter.php';
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-repository.php';
@@ -19,4 +22,5 @@ require_once __DIR__ . '/maruderm-private-analytics/class-analytics-session-expo
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-admin-page.php';
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-plugin.php';
 
+(new \Maruderm\Analytics\AnalyticsI18n())->boot();
 (new \Maruderm\Analytics\AnalyticsPlugin())->boot();

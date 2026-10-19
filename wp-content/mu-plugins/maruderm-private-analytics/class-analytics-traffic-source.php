@@ -32,7 +32,11 @@ final class AnalyticsTrafficSource
     /** @return array<string, string> */
     public static function options(): array
     {
-        return self::LABELS;
+        $options = [];
+        foreach (array_keys(self::LABELS) as $source) {
+            $options[$source] = self::label($source);
+        }
+        return $options;
     }
 
     public static function isValid(string $source): bool
@@ -42,7 +46,11 @@ final class AnalyticsTrafficSource
 
     public static function label(string $source): string
     {
-        return self::LABELS[$source] ?? self::LABELS[self::OTHER];
+        return match ($source) {
+            self::DIRECT => __('Direct', 'maruderm-analytics'),
+            self::OTHER => __('Other', 'maruderm-analytics'),
+            default => self::LABELS[$source] ?? __('Other', 'maruderm-analytics'),
+        };
     }
 
     public static function classify(string $host): string

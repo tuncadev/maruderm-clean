@@ -24,7 +24,7 @@ final class AnalyticsXlsxWriter
     public function __construct(private readonly string $sheetName, array $headers, array $widths = [])
     {
         if (! class_exists(ZipArchive::class)) {
-            throw new RuntimeException('The PHP zip extension is required for XLSX export.');
+            throw new RuntimeException(__('The PHP zip extension is required for XLSX export.', 'maruderm-analytics'));
         }
 
         require_once ABSPATH . 'wp-admin/includes/file.php';
@@ -67,7 +67,7 @@ final class AnalyticsXlsxWriter
         $zip = new ZipArchive();
         if ($zip->open($workbookPath, ZipArchive::OVERWRITE) !== true) {
             unlink($this->sheetPath);
-            throw new RuntimeException('Unable to create the XLSX file.');
+            throw new RuntimeException(__('Unable to create the XLSX file.', 'maruderm-analytics'));
         }
 
         foreach ($this->packageParts() as $name => $contents) {

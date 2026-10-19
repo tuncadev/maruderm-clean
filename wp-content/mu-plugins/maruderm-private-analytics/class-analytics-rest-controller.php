@@ -49,13 +49,13 @@ final class AnalyticsRestController
 
         $event = $request->get_json_params();
         if (! is_array($event)) {
-            return new WP_Error('invalid_event', 'Invalid analytics event.', ['status' => 400]);
+            return new WP_Error('invalid_event', __('Invalid analytics event.', 'maruderm-analytics'), ['status' => 400]);
         }
 
         $sessionId = (string) ($event['sessionId'] ?? '');
         $eventType = sanitize_key((string) ($event['eventType'] ?? ''));
         if (! preg_match('/^[a-f0-9-]{20,64}$/i', $sessionId) || ! in_array($eventType, self::EVENT_TYPES, true)) {
-            return new WP_Error('invalid_event', 'Invalid analytics event.', ['status' => 422]);
+            return new WP_Error('invalid_event', __('Invalid analytics event.', 'maruderm-analytics'), ['status' => 422]);
         }
 
         $event['eventType'] = $eventType;
@@ -70,7 +70,7 @@ final class AnalyticsRestController
         $product = wc_get_product($productId);
 
         if (! $product) {
-            return new WP_REST_Response(['error' => 'Product not found.'], 404);
+            return new WP_REST_Response(['error' => __('Product not found.', 'maruderm-analytics')], 404);
         }
 
         return new WP_REST_Response(['viewCount' => $this->repository->productViews($productId)]);
