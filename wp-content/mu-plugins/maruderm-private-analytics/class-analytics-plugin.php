@@ -15,6 +15,7 @@ final class AnalyticsPlugin
         $exclusionPolicy = new AnalyticsExclusionPolicy();
         $restController = new AnalyticsRestController($repository, $exclusionPolicy);
         $adminPage = new AnalyticsAdminPage($repository, $exclusionPolicy);
+        $sessionExporter = new AnalyticsSessionExporter($repository);
 
         add_action('init', function () use ($repository): void {
             if (get_option(self::DATABASE_VERSION_OPTION) !== self::DATABASE_VERSION) {
@@ -29,6 +30,7 @@ final class AnalyticsPlugin
         add_action('rest_api_init', [$restController, 'registerRoutes']);
         add_action('admin_menu', [$adminPage, 'register']);
         add_action('admin_post_maruderm_analytics_save_exclusions', [$adminPage, 'saveExclusions']);
+        add_action('admin_post_' . AnalyticsSessionExporter::ACTION, [$sessionExporter, 'export']);
         add_action(self::CLEANUP_HOOK, static fn () => $repository->purgeExpired());
     }
 }

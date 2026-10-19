@@ -139,7 +139,6 @@ final class AnalyticsRepository
             'checkout_steps' => $this->topRows($where, 'checkout_step', 'checkout_step', 10),
             'scroll_depth' => $this->scrollRows($where),
             'login_split' => $this->loginRows($where),
-            'sessions_list' => $this->sessionRows($where),
         ];
     }
 
@@ -253,11 +252,22 @@ final class AnalyticsRepository
     }
 
     /** @return array<int, array<string, mixed>> */
-    private function sessionRows(string $where): array
+    public function sessions(AnalyticsSessionFilter $filter, int $limit, int $offset = 0): array
     {
+        // The filter SQL is already prepared; re-preparing it would mangle its literals.
         return $this->database->get_results(
-            "SELECT session_hash, MAX(logged_in) AS logged_in, MIN(occurred_at) AS started_at, MAX(occurred_at) AS ended_at, COUNT(*) AS actions, COUNT(DISTINCT path) AS pages, SUBSTRING_INDEX(GROUP_CONCAT(NULLIF(path, '') ORDER BY sequence_no ASC, id ASC SEPARATOR '||'), '||', 1) AS entry_path, SUBSTRING_INDEX(GROUP_CONCAT(NULLIF(path, '') ORDER BY sequence_no DESC, id DESC SEPARATOR '||'), '||', 1) AS exit_path, SUBSTRING_INDEX(GROUP_CONCAT(NULLIF(referrer_host, '') ORDER BY sequence_no ASC, id ASC SEPARATOR '||'), '||', 1) AS referrer_host FROM {$this->tableName()} WHERE {$where} GROUP BY session_hash ORDER BY ended_at DESC LIMIT 100",
+            $this->sessionsSql($filter) . ' ORDER BY ended_at DESC, session_hash ASC LIMIT ' . absint($limit) . ' OFFSET ' . absint($offset),
             ARRAY_A
         );
+    }
+
+    public function countSessions(AnalyticsSessionFilter $filter): int
+    {
+        return (int) $this->database->get_var("SELECT COUNT(*) FROM ({$this->sessionsSql($filter)}) AS filtered_sessions");
+    }
+
+    private function sessionsSql(AnalyticsSessionFilter $filter): string
+    {
+        return "SELECT session_hash, MAX(logged_in) AS logged_in, MIN(occurred_at) AS started_at, MAX(occurred_at) AS ended_at, COUNT(*) AS actions, COUNT(DISTINCT path) AS pages, SUBSTRING_INDEX(GROUP_CONCAT(NULLIF(path, '') ORDER BY sequence_no ASC, id ASC SEPARATOR '||'), '||', 1) AS entry_path, SUBSTRING_INDEX(GROUP_CONCAT(NULLIF(path, '') ORDER BY sequence_no DESC, id DESC SEPARATOR '||'), '||', 1) AS exit_path, SUBSTRING_INDEX(GROUP_CONCAT(NULLIF(referrer_host, '') ORDER BY sequence_no ASC, id ASC SEPARATOR '||'), '||', 1) AS referrer_host FROM {$this->tableName()} WHERE {$filter->whereSql($this->database)} GROUP BY session_hash {$filter->havingSql($this->database)}";
     }
 }

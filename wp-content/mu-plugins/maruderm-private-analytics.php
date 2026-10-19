@@ -9,9 +9,13 @@ if (! defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/maruderm-private-analytics/class-analytics-traffic-source.php';
+require_once __DIR__ . '/maruderm-private-analytics/class-analytics-session-filter.php';
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-repository.php';
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-exclusion-policy.php';
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-rest-controller.php';
+require_once __DIR__ . '/maruderm-private-analytics/class-analytics-xlsx-writer.php';
+require_once __DIR__ . '/maruderm-private-analytics/class-analytics-session-exporter.php';
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-admin-page.php';
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-plugin.php';
 

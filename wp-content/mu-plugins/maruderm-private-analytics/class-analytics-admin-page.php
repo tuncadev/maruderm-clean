@@ -4,6 +4,8 @@ namespace Maruderm\Analytics;
 
 final class AnalyticsAdminPage
 {
+    private const SESSIONS_PER_PAGE = 100;
+
     public function __construct(
         private readonly AnalyticsRepository $repository,
         private readonly AnalyticsExclusionPolicy $exclusionPolicy
@@ -33,7 +35,8 @@ final class AnalyticsAdminPage
         $days = in_array($days, [7, 30, 90], true) ? $days : 30;
         $report = $this->repository->report($days);
         $selectedSession = isset($_GET['journey']) ? sanitize_text_field(wp_unslash($_GET['journey'])) : '';
-        $journey = $selectedSession !== '' ? $this->repository->journey($selectedSession, $days) : [];
+        $journey = $selectedSession !== '' ? $this->repository->journey($selectedSession, AnalyticsSessionFilter::RETENTION_DAYS) : [];
+        $sessionFilter = AnalyticsSessionFilter::fromRequest(wp_unslash($_GET), $days);
         ?>
         <div class="wrap maruderm-analytics">
             <h1>Maruderm Analytics</h1>
@@ -72,13 +75,13 @@ final class AnalyticsAdminPage
                 <?php $this->renderTable('Scroll depth', $report['scroll_depth'], 'Percentage', '%'); ?>
                 <?php $this->renderTable('Session type', array_map(static fn (array $row): array => ['label' => (int) $row['label'] === 1 ? 'Logged in' : 'Anonymous', 'total' => $row['total']], $report['login_split']), 'Type'); ?>
             </div>
-            <?php $this->renderSessions($report['sessions_list'], $days); ?>
+            <?php $this->renderSessions($sessionFilter, $days); ?>
             <?php if ($selectedSession !== '') : ?>
-                <?php $this->renderJourney($selectedSession, $journey, $days); ?>
+                <?php $this->renderJourney($selectedSession, $journey, $days, $sessionFilter); ?>
             <?php endif; ?>
         </div>
         <style>
-            .maruderm-analytics__cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin:22px 0}.maruderm-analytics__cards article,.maruderm-analytics__panel{background:#fff;border:1px solid #dcdcde;border-radius:8px;padding:18px}.maruderm-analytics__cards span{display:block;color:#646970;margin-bottom:8px}.maruderm-analytics__cards strong{font-size:28px}.maruderm-analytics__grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.maruderm-analytics__panel{margin-top:16px}.maruderm-analytics__grid .maruderm-analytics__panel{margin-top:0}.maruderm-analytics__panel h2{margin-top:0}.maruderm-analytics__panel table{width:100%;border-collapse:collapse}.maruderm-analytics__panel th{text-align:left}.maruderm-analytics__panel td{padding:8px;border-top:1px solid #eee}.maruderm-analytics__panel td:last-child{text-align:right;font-weight:600}.maruderm-analytics__journey td:last-child{text-align:left;font-weight:400}.maruderm-analytics__journey-sequence{width:48px;color:#646970}.maruderm-analytics__muted{color:#646970;font-size:12px}.maruderm-analytics__settings{margin:20px 0}.maruderm-analytics__settings-grid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(260px,1fr);gap:24px}.maruderm-analytics__settings textarea{width:100%;min-height:112px}.maruderm-analytics__roles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}@media(max-width:782px){.maruderm-analytics__grid,.maruderm-analytics__settings-grid{grid-template-columns:1fr}.maruderm-analytics__panel{overflow-x:auto}}
+            .maruderm-analytics__cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin:22px 0}.maruderm-analytics__cards article,.maruderm-analytics__panel{background:#fff;border:1px solid #dcdcde;border-radius:8px;padding:18px}.maruderm-analytics__cards span{display:block;color:#646970;margin-bottom:8px}.maruderm-analytics__cards strong{font-size:28px}.maruderm-analytics__grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.maruderm-analytics__panel{margin-top:16px}.maruderm-analytics__grid .maruderm-analytics__panel{margin-top:0}.maruderm-analytics__panel h2{margin-top:0}.maruderm-analytics__panel table{width:100%;border-collapse:collapse}.maruderm-analytics__panel th{text-align:left}.maruderm-analytics__panel td{padding:8px;border-top:1px solid #eee}.maruderm-analytics__panel td:last-child{text-align:right;font-weight:600}.maruderm-analytics__journey td:last-child{text-align:left;font-weight:400}.maruderm-analytics__journey-sequence{width:48px;color:#646970}.maruderm-analytics__muted{color:#646970;font-size:12px}.maruderm-analytics__settings{margin:20px 0}.maruderm-analytics__settings-grid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(260px,1fr);gap:24px}.maruderm-analytics__settings textarea{width:100%;min-height:112px}.maruderm-analytics__filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin:12px 0}.maruderm-analytics__filters label{display:flex;flex-direction:column;gap:4px;font-weight:600}.maruderm-analytics__roles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}@media(max-width:782px){.maruderm-analytics__grid,.maruderm-analytics__settings-grid{grid-template-columns:1fr}.maruderm-analytics__panel{overflow-x:auto}}
         </style>
         <?php
     }
@@ -148,26 +151,52 @@ final class AnalyticsAdminPage
         <?php
     }
 
-    /** @param array<int, array<string, mixed>> $sessions */
-    private function renderSessions(array $sessions, int $days): void
+    private function renderSessions(AnalyticsSessionFilter $filter, int $days): void
     {
+        $sessions = $this->repository->sessions($filter, self::SESSIONS_PER_PAGE);
+        $total = $this->repository->countSessions($filter);
+        $journeyArgs = ['page' => 'maruderm-analytics', 'days' => $days] + $filter->queryArgs();
+        $today = gmdate('Y-m-d');
         ?>
-        <section class="maruderm-analytics__panel">
+        <section class="maruderm-analytics__panel" id="sessions">
             <h2>Individual session journeys</h2>
             <p class="maruderm-analytics__muted">The anonymous code is the first 10 characters of a one-way temporary session hash, not a user identifier.</p>
+            <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>#sessions" class="maruderm-analytics__filters">
+                <input type="hidden" name="page" value="maruderm-analytics">
+                <input type="hidden" name="days" value="<?php echo esc_attr((string) $days); ?>">
+                <label>From (UTC)<input type="date" name="from" value="<?php echo esc_attr($filter->from); ?>" min="<?php echo esc_attr($filter->minDate()); ?>" max="<?php echo esc_attr($today); ?>"></label>
+                <label>To (UTC)<input type="date" name="to" value="<?php echo esc_attr($filter->to); ?>" min="<?php echo esc_attr($filter->minDate()); ?>" max="<?php echo esc_attr($today); ?>"></label>
+                <label>Source<select name="source">
+                    <option value="">All sources</option>
+                    <?php foreach (AnalyticsTrafficSource::options() as $value => $label) : ?>
+                        <option value="<?php echo esc_attr($value); ?>" <?php selected($filter->source, $value); ?>><?php echo esc_html($label); ?></option>
+                    <?php endforeach; ?>
+                </select></label>
+                <button type="submit" class="button button-primary">Apply filter</button>
+                <a class="button" href="<?php echo esc_url(add_query_arg(['page' => 'maruderm-analytics', 'days' => $days], admin_url('admin.php')) . '#sessions'); ?>">Reset</a>
+                <a class="button" href="<?php echo esc_url(AnalyticsSessionExporter::url($filter)); ?>">Export Excel (.xlsx)</a>
+            </form>
+            <p class="maruderm-analytics__muted">
+                <?php echo esc_html(sprintf('%d matching sessions.', $total)); ?>
+                <?php if ($total > self::SESSIONS_PER_PAGE) : ?>
+                    <?php echo esc_html(sprintf('Showing the newest %d; the Excel export contains all of them.', self::SESSIONS_PER_PAGE)); ?>
+                <?php endif; ?>
+                <?php echo esc_html(sprintf('Events older than %d days are deleted automatically.', AnalyticsSessionFilter::RETENTION_DAYS)); ?>
+            </p>
             <table><thead><tr><th>Session</th><th>Type</th><th>Started</th><th>Source</th><th>Entry</th><th>Exit</th><th>Pages</th><th>Actions</th><th></th></tr></thead><tbody>
-            <?php if ($sessions === []) : ?><tr><td colspan="9">No data yet</td></tr><?php endif; ?>
+            <?php if ($sessions === []) : ?><tr><td colspan="9">No sessions match this filter</td></tr><?php endif; ?>
             <?php foreach ($sessions as $session) : ?>
+                <?php $host = (string) $session['referrer_host']; ?>
                 <tr>
                     <td><code><?php echo esc_html(substr((string) $session['session_hash'], 0, 10)); ?></code></td>
                     <td><?php echo (int) $session['logged_in'] === 1 ? 'Logged in' : 'Anonymous'; ?></td>
                     <td><?php echo esc_html((string) $session['started_at']); ?></td>
-                    <td><?php echo esc_html((string) ($session['referrer_host'] ?: 'Direct')); ?></td>
+                    <td><?php echo esc_html(AnalyticsTrafficSource::label(AnalyticsTrafficSource::classify($host))); ?><?php if ($host !== '') : ?><br><span class="maruderm-analytics__muted"><?php echo esc_html($host); ?></span><?php endif; ?></td>
                     <td><?php echo esc_html((string) $session['entry_path']); ?></td>
                     <td><?php echo esc_html((string) $session['exit_path']); ?></td>
                     <td><?php echo esc_html((string) $session['pages']); ?></td>
                     <td><?php echo esc_html((string) $session['actions']); ?></td>
-                    <td><a class="button button-small" href="<?php echo esc_url(admin_url('admin.php?page=maruderm-analytics&days=' . $days . '&journey=' . rawurlencode((string) $session['session_hash']) . '#journey')); ?>">View journey</a></td>
+                    <td><a class="button button-small" href="<?php echo esc_url(add_query_arg($journeyArgs + ['journey' => (string) $session['session_hash']], admin_url('admin.php')) . '#journey'); ?>">View journey</a></td>
                 </tr>
             <?php endforeach; ?>
             </tbody></table>
@@ -176,12 +205,12 @@ final class AnalyticsAdminPage
     }
 
     /** @param array<int, array<string, mixed>> $events */
-    private function renderJourney(string $sessionHash, array $events, int $days): void
+    private function renderJourney(string $sessionHash, array $events, int $days, AnalyticsSessionFilter $filter): void
     {
         ?>
         <section class="maruderm-analytics__panel maruderm-analytics__journey" id="journey">
             <h2>Session journey <code><?php echo esc_html(substr($sessionHash, 0, 10)); ?></code></h2>
-            <p><a href="<?php echo esc_url(admin_url('admin.php?page=maruderm-analytics&days=' . $days)); ?>">Close details</a></p>
+            <p><a href="<?php echo esc_url(add_query_arg(['page' => 'maruderm-analytics', 'days' => $days] + $filter->queryArgs(), admin_url('admin.php')) . '#sessions'); ?>">Close details</a></p>
             <table><thead><tr><th>#</th><th>Time (UTC)</th><th>Action</th><th>Page</th><th>Previous/source</th><th>Details</th></tr></thead><tbody>
             <?php if ($events === []) : ?><tr><td colspan="6">No session events were found in the selected period.</td></tr><?php endif; ?>
             <?php foreach ($events as $event) : ?>
