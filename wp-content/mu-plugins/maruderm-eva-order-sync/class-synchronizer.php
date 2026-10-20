@@ -1,0 +1,320 @@
+<?php
+/** Imports EVA orders into KeyCRM source 9 and keeps stages aligned, on the existing five-minute host runner. */
+final class Maruderm_Eva_Order_Synchronizer
+{
+    public const ENABLED = 'maruderm_eva_order_sync_enabled';
+    /** ISO-8601 UTC; EVA orders created earlier are never imported. Required before enabling. */
+    public const SINCE = 'maruderm_eva_order_sync_since';
+    public const STATE = 'maruderm_eva_order_sync_state';
+    /** EVA order ID => ['crm' => KeyCRM ID, 'closed' => bool]. Authoritative for hand-entered orders without source_uuid. */
+    public const LINKS = 'maruderm_eva_order_sync_links';
+    private const LOCK = 'maruderm_eva_order_sync_lock';
+    private const LOG = 'maruderm-eva-order-sync';
+    private const OVERLAP = 600;
+    private const RECONCILE_BATCH = 20;
+
+    private float $deadline = 0;
+
+    public function register(): void
+    {
+        add_action('maruderm_keycrm_sync_new_ttn_statuses', [$this, 'run'], 25);
+        add_action('admin_notices', [$this, 'notice']);
+        if (defined('WP_CLI') && WP_CLI) {
+            WP_CLI::add_command('eva-orders preview', function () {
+                WP_CLI::line(wp_json_encode($this->sync(new Maruderm_Eva_Order_Client(), true), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+            });
+        }
+    }
+
+    public function run(): void
+    {
+        if (! get_option(self::ENABLED, false)) { return; }
+        $lock = ['owner' => wp_generate_uuid4(), 'expires' => time() + 240];
+        $old = get_option(self::LOCK);
+        if (is_array($old) && ($old['expires'] ?? 0) < time()) { $this->unlock($old); }
+        if (! add_option(self::LOCK, $lock, '', false)) { return; }
+        try {
+            $report = $this->sync(new Maruderm_Eva_Order_Client(), false);
+            $state = get_option(self::STATE, []);
+            foreach ($report['orders'] as $row) {
+                if (in_array($row['action'], ['review', 'error'], true)) {
+                    $state['review'][$row['eva']] = $row;
+                } else { unset($state['review'][$row['eva']]); }
+            }
+            unset($state['error']);
+            $state['checked_at'] = gmdate('c');
+            $state['last_run'] = $report;
+            update_option(self::STATE, $state, false);
+        } catch (Throwable $e) {
+            $state = get_option(self::STATE, []);
+            $state['error'] = $e->getMessage();
+            update_option(self::STATE, $state, false);
+            wc_get_logger()->error($e->getMessage(), ['source' => self::LOG]);
+        } finally { $this->unlock($lock); }
+    }
+
+    /** Preview performs reads only. Writes are followed by read-back; failed writes are never retried in the same run. */
+    public function sync(object $client, bool $preview = true): array
+    {
+        $this->deadline = microtime(true) + 170;
+        $since = (string) get_option(self::SINCE, '');
+        if (strtotime($since) === false || $since === '') { throw new RuntimeException('Не задано дату початку імпорту EVA'); }
+        $state = get_option(self::STATE, []);
+        $links = get_option(self::LINKS, []);
+        $report = ['preview' => $preview, 'orders' => []];
+
+        $cursor = max(strtotime($since), (int) ($state['eva_cursor'] ?? 0) - self::OVERLAP);
+        $retry = array_keys($state['retry'] ?? []);
+        [$changed, $newest] = $this->changedOrders($client, $cursor);
+        $crmUnlinked = null;
+        foreach (array_unique(array_merge($retry, array_keys($changed))) as $evaId) {
+            $evaId = (string) $evaId;
+            if ($this->outOfTime()) { break; }
+            if (isset($links[$evaId])) { $links[$evaId]['closed'] = false; continue; }
+            $row = ['eva' => $evaId];
+            try {
+                $eva = $client->eva('GET', '/orders/' . rawurlencode($evaId))['data'];
+                if ((string) ($eva['id'] ?? '') !== $evaId) { throw new RuntimeException('Невідповідність ідентифікатора EVA'); }
+                if ((strtotime((string) ($eva['created'] ?? '')) ?: 0) < strtotime($since)) {
+                    unset($state['retry'][$evaId]);
+                    continue;
+                }
+                $existing = $this->crmBySourceUuid($client, $evaId);
+                if ($existing) {
+                    $links[$evaId] = ['crm' => (int) $existing['id'], 'closed' => false];
+                    $row += ['crm' => (int) $existing['id'], 'action' => 'linked', 'reason' => 'Знайдено за source_uuid'];
+                } elseif (in_array((int) ($eva['status'] ?? 0), [Maruderm_Eva_Order_Policy::EVA_CANCELED_BUYER, Maruderm_Eva_Order_Policy::EVA_CANCELED_SELLER], true)) {
+                    $row += ['action' => 'skipped', 'reason' => 'Скасовано на EVA до імпорту'];
+                } else {
+                    $crmUnlinked ??= $this->unlinkedCrmOrders($client, $links);
+                    $candidates = Maruderm_Eva_Order_Mapper::candidates($eva, $crmUnlinked);
+                    if (count($candidates) > 1) {
+                        throw new RuntimeException('Кілька замовлень KeyCRM схожі на це замовлення EVA');
+                    }
+                    if ($candidates) {
+                        $row += ['crm' => $candidates[0], 'action' => $preview ? 'would_adopt' : 'adopted', 'reason' => 'Замовлення внесено вручну'];
+                        // Links persist only outside preview; the in-memory link lets preview show the follow-up decision.
+                        $links[$evaId] = ['crm' => $candidates[0], 'closed' => false];
+                    } else {
+                        $payload = Maruderm_Eva_Order_Mapper::payload($eva, $this->offers($client, $eva));
+                        if ($preview) {
+                            $row += ['action' => 'would_create', 'reason' => 'Нове замовлення EVA', 'skus' => array_column($payload['products'], 'sku')];
+                        } else {
+                            $crmId = $this->create($client, $payload);
+                            $links[$evaId] = ['crm' => $crmId, 'closed' => false];
+                            $row += ['crm' => $crmId, 'action' => 'created', 'reason' => 'Створено в KeyCRM'];
+                        }
+                    }
+                }
+                unset($state['retry'][$evaId]);
+            } catch (Throwable $e) {
+                $row = array_merge($row, ['action' => 'error', 'reason' => $e->getMessage()]);
+                $state['retry'][$evaId] = true;
+                if (in_array($e->getCode(), [401, 403, 429], true)) { $report['orders'][] = $row; break; }
+            }
+            $report['orders'][] = $row;
+        }
+
+        $report['orders'] = array_merge($report['orders'], $this->reconcile($client, $links, $state, $preview));
+        if (! $preview) {
+            if ($newest) { $state['eva_cursor'] = max((int) ($state['eva_cursor'] ?? 0), $newest); }
+            update_option(self::LINKS, $links, false);
+            update_option(self::STATE, $state, false);
+        }
+        return $report;
+    }
+
+    private function reconcile(object $client, array &$links, array &$state, bool $preview): array
+    {
+        $open = array_keys(array_filter($links, fn($l) => empty($l['closed'])));
+        sort($open);
+        $start = (string) ($state['reconcile_after'] ?? '');
+        $queue = array_merge(array_filter($open, fn($id) => strcmp((string) $id, $start) > 0), array_filter($open, fn($id) => strcmp((string) $id, $start) <= 0));
+        $rows = [];
+        foreach (array_slice($queue, 0, self::RECONCILE_BATCH) as $evaId) {
+            $evaId = (string) $evaId;
+            if ($this->outOfTime()) { break; }
+            $crmId = (int) $links[$evaId]['crm'];
+            $row = ['eva' => $evaId, 'crm' => $crmId];
+            try {
+                for ($step = 0; $step < 2; $step++) {
+                    [$crm, $eva] = $this->pair($client, $crmId, $evaId);
+                    $decision = Maruderm_Eva_Order_Policy::decide($crm, $eva);
+                    $row = ['eva' => $evaId, 'crm' => $crmId, 'eva_status' => (int) $eva['status'], 'crm_status' => (int) $crm['status_id']] + $decision;
+                    if ($preview || ! in_array($decision['action'], ['push_eva', 'cancel_crm'], true)) { break; }
+                    $this->apply($client, $crmId, $evaId, $crm, $eva, $decision);
+                    $row['action'] = $decision['action'] === 'push_eva' ? 'eva_updated' : 'crm_updated';
+                }
+                if (in_array($row['action'], ['matched', 'waiting'], true) && Maruderm_Eva_Order_Policy::codReceipt($crm)) {
+                    $row['payment'] = $preview ? 'would_mark_paid' : $this->markPaid($client, $crmId, $evaId, $crm);
+                }
+                // Completed orders stay queued until NovaPay's COD receipt is recorded.
+                $paid = ! array_filter($crm['payments'] ?? [], fn($p) => ($p['status'] ?? '') !== 'paid');
+                if ($row['action'] === 'matched' && ((int) $crm['status_id'] === 19 || ((int) $crm['status_id'] === 12 && ($paid || ($row['payment'] ?? '') === 'paid')))) {
+                    $links[$evaId]['closed'] = true;
+                }
+            } catch (Throwable $e) {
+                $row = array_merge($row, ['action' => 'error', 'reason' => $e->getMessage()]);
+                if (in_array($e->getCode(), [401, 403, 429], true)) { $rows[] = $row; break; }
+            }
+            $rows[] = $row;
+            $state['reconcile_after'] = $evaId;
+        }
+        return $rows;
+    }
+
+    /** Re-reads both orders immediately before writing and verifies the result afterwards. */
+    private function apply(object $client, int $crmId, string $evaId, array $crm, array $eva, array $decision): void
+    {
+        [$freshCrm, $freshEva] = $this->pair($client, $crmId, $evaId);
+        if (($freshCrm['status_id'] ?? null) !== ($crm['status_id'] ?? null) || ($freshEva['status'] ?? null) !== ($eva['status'] ?? null)
+            || Maruderm_Eva_Order_Policy::decide($freshCrm, $freshEva) !== $decision) {
+            throw new RuntimeException('Замовлення змінилося під час перевірки; повторна перевірка наступним запуском');
+        }
+        if ($decision['action'] === 'push_eva') {
+            $body = ['status' => $decision['target']];
+            if (! empty($decision['tracking_number'])) { $body['tracking_number'] = $decision['tracking_number']; }
+            $client->eva('PATCH', '/orders/' . rawurlencode($evaId) . '/status', $body);
+            $verified = $client->eva('GET', '/orders/' . rawurlencode($evaId))['data'];
+            if ((int) ($verified['status'] ?? 0) !== $decision['target']) {
+                throw new RuntimeException('Статус EVA не підтверджено після запису');
+            }
+        } else {
+            $client->crm('PUT', '/order/' . $crmId, ['status_id' => $decision['target']]);
+            $verified = $client->crm('GET', '/order/' . $crmId);
+            if ((int) ($verified['status_id'] ?? 0) !== $decision['target']) {
+                throw new RuntimeException('Статус KeyCRM не підтверджено після запису');
+            }
+        }
+        wc_get_logger()->info(sprintf('EVA %s / KeyCRM #%d: %s → %d', $evaId, $crmId, $decision['action'], $decision['target']), ['source' => self::LOG]);
+    }
+
+    /** Updates the single existing COD payment; never creates a payment or changes the fulfillment stage. */
+    private function markPaid(object $client, int $crmId, string $evaId, array $crm): string
+    {
+        [$fresh] = $this->pair($client, $crmId, $evaId);
+        $payment = Maruderm_Eva_Order_Policy::codReceipt($fresh);
+        $expected = Maruderm_Eva_Order_Policy::codReceipt($crm);
+        if (! $payment || (int) $payment['id'] !== (int) $expected['id'] || ($fresh['status_id'] ?? null) !== ($crm['status_id'] ?? null)) {
+            throw new RuntimeException('Оплата змінилася під час перевірки; повторна перевірка наступним запуском');
+        }
+        $client->crm('PUT', '/order/' . $crmId . '/payment/' . (int) $payment['id'], ['status' => 'paid', 'payment_date' => gmdate('Y-m-d H:i:s')]);
+        $verified = $client->crm('GET', '/order/' . $crmId . '?include=payments');
+        $after = array_values(array_filter($verified['payments'] ?? [], fn($p) => (int) ($p['id'] ?? 0) === (int) $payment['id']));
+        if (count($verified['payments'] ?? []) !== 1 || ($after[0]['status'] ?? '') !== 'paid') {
+            throw new RuntimeException('Оплату KeyCRM не підтверджено після запису');
+        }
+        wc_get_logger()->info(sprintf('EVA %s / KeyCRM #%d: COD payment %d marked paid', $evaId, $crmId, (int) $payment['id']), ['source' => self::LOG]);
+        return 'paid';
+    }
+
+    private function pair(object $client, int $crmId, string $evaId): array
+    {
+        $crm = $client->crm('GET', '/order/' . $crmId . '?include=shipping.lastHistory,payments');
+        $eva = $client->eva('GET', '/orders/' . rawurlencode($evaId))['data'];
+        $uuid = (string) ($crm['source_uuid'] ?? '');
+        if ((int) ($crm['id'] ?? 0) !== $crmId || (int) ($crm['source_id'] ?? 0) !== Maruderm_Eva_Order_Policy::SOURCE_ID
+            || ($uuid !== '' && $uuid !== $evaId) || (string) ($eva['id'] ?? '') !== $evaId) {
+            throw new RuntimeException('Невідповідність зв’язку EVA і KeyCRM');
+        }
+        return [$crm, $eva];
+    }
+
+    /** @return array{0: array<string, true>, 1: int} EVA IDs changed since the cursor, and the newest update time seen. */
+    private function changedOrders(object $client, int $cursor): array
+    {
+        $ids = [];
+        $newest = 0;
+        for ($offset = 0, $pages = 0; $pages < 10; $pages++, $offset += 100) {
+            $page = $client->eva('GET', '/orders?limit=100&offset=' . $offset . '&updated_from=' . rawurlencode(gmdate('Y-m-d\TH:i:s\Z', $cursor)));
+            $results = is_array($page['data'] ?? null) ? $page['data'] : [];
+            foreach ($results as $order) {
+                $ids[(string) $order['id']] = true;
+                $newest = max($newest, (int) strtotime((string) ($order['updated'] ?? '')));
+            }
+            if (count($results) < 100 || $offset + 100 >= (int) ($page['pagination']['count'] ?? 0)) { break; }
+        }
+        return [$ids, $newest];
+    }
+
+    private function crmBySourceUuid(object $client, string $evaId): ?array
+    {
+        $list = $client->crm('GET', '/order?limit=50&filter[source_id]=' . Maruderm_Eva_Order_Policy::SOURCE_ID . '&filter[source_uuid]=' . rawurlencode($evaId));
+        $matches = array_values(array_filter($list['data'] ?? [], fn($o) => (string) ($o['source_uuid'] ?? '') === $evaId
+            && (int) ($o['source_id'] ?? 0) === Maruderm_Eva_Order_Policy::SOURCE_ID));
+        if (count($matches) > 1) { throw new RuntimeException('Кілька замовлень KeyCRM з одним номером EVA'); }
+        return $matches[0] ?? null;
+    }
+
+    private function unlinkedCrmOrders(object $client, array $links): array
+    {
+        $linked = array_flip(array_map(fn($l) => (int) $l['crm'], $links));
+        $orders = [];
+        for ($page = 1; $page <= 5; $page++) {
+            $list = $client->crm('GET', '/order?limit=50&page=' . $page . '&filter[source_id]=' . Maruderm_Eva_Order_Policy::SOURCE_ID . '&include=shipping,products.offer,buyer');
+            foreach ($list['data'] ?? [] as $order) {
+                if (! isset($linked[(int) ($order['id'] ?? 0)]) && (int) ($order['status_id'] ?? 0) !== 19) { $orders[] = $order; }
+            }
+            if ($page >= (int) ($list['last_page'] ?? 1)) { break; }
+        }
+        return $orders;
+    }
+
+    private function offers(object $client, array $eva): array
+    {
+        $offers = [];
+        foreach ($eva['items'] ?? [] as $item) {
+            $sku = trim((string) ($item['article'] ?? ''));
+            if ($sku === '' || isset($offers[$sku])) { continue; }
+            $found = array_values(array_filter($client->crm('GET', '/offers?limit=5&include=product&filter[sku]=' . rawurlencode($sku))['data'] ?? [],
+                fn($o) => (string) ($o['sku'] ?? '') === $sku && empty($o['is_archived'])));
+            if (count($found) === 1) { $offers[$sku] = $found[0]; }
+        }
+        return $offers;
+    }
+
+    /** KeyCRM rejects a duplicate source_uuid, and an uncertain outcome is resolved by the next run's lookup. */
+    private function create(object $client, array $payload): int
+    {
+        $client->crm('POST', '/order', $payload);
+        $created = $this->crmBySourceUuid($client, $payload['source_uuid']);
+        if (! $created) { throw new RuntimeException('Замовлення KeyCRM не знайдено після створення'); }
+        $verified = $client->crm('GET', '/order/' . (int) $created['id'] . '?include=products.offer');
+        $skus = array_map(fn($p) => (string) ($p['offer']['sku'] ?? $p['sku'] ?? ''), $verified['products'] ?? []);
+        sort($skus);
+        $expected = array_column($payload['products'], 'sku');
+        sort($expected);
+        if ($skus !== $expected || abs((float) ($verified['grand_total'] ?? 0) - (float) $payload['payments'][0]['amount']) > 0.009) {
+            throw new RuntimeException('Замовлення KeyCRM #' . (int) $created['id'] . ' створено з розбіжностями: перевірте вручну');
+        }
+        wc_get_logger()->info(sprintf('EVA %s → KeyCRM #%d created', $payload['source_uuid'], (int) $created['id']), ['source' => self::LOG]);
+        return (int) $created['id'];
+    }
+
+    private function outOfTime(): bool
+    {
+        return microtime(true) > $this->deadline;
+    }
+
+    public function notice(): void
+    {
+        if (! current_user_can('manage_woocommerce')) { return; }
+        $state = get_option(self::STATE, []);
+        if (empty($state['review']) && empty($state['error'])) { return; }
+        echo '<div class="notice notice-warning"><p>EVA ↔ KeyCRM: потрібна перевірка синхронізації.</p><ul>';
+        foreach ($state['review'] ?? [] as $row) {
+            $crm = empty($row['crm']) ? '' : ' / KeyCRM #' . $row['crm'];
+            echo '<li>' . esc_html('EVA ' . $row['eva'] . $crm . ': ' . $row['reason']) . '</li>';
+        }
+        if (! empty($state['error'])) { echo '<li>' . esc_html($state['error']) . '</li>'; }
+        echo '</ul></div>';
+    }
+
+    private function unlock(array $lock): void
+    {
+        global $wpdb;
+        if ($wpdb->delete($wpdb->options, ['option_name' => self::LOCK, 'option_value' => maybe_serialize($lock)], ['%s', '%s'])) {
+            wp_cache_delete(self::LOCK, 'options');
+        }
+    }
+}

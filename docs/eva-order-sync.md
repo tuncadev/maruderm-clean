@@ -1,0 +1,60 @@
+# EVA ↔ KeyCRM orders
+
+Verified 2026-10-20 against the live EVA Merchant API (schema 1.1.0) and KeyCRM. EVA orders use KeyCRM
+source **9** ("Eva"). Products, prices and stock reach EVA only through the XML feed (`scripts/eva/README.md`).
+
+## EVA Merchant API
+
+- Base `https://merchant-api.eva.ua/api/v1`; docs `https://merchant-api.eva.ua/api/docs`, schema `/api/schema`.
+- `POST /token` with the seller-cabinet login returns JWT `access` (1 day) and `refresh` (7 days, rotated by
+  `POST /token/refresh`). Server-only ignored env: `EVA_API_USERNAME`, `EVA_API_PASSWORD`.
+- Cloudflare rejects requests without an identifiable `User-Agent` (HTTP 403); the client sends one.
+- Live responses are wrapped in `{success, message, data, pagination}`; pagination is `{count, page, page_size}`.
+  The published schema shows neither. No rate-limit headers or webhooks: poll with `updated_from`, ~1 request/s.
+- `items[].article` is our SKU/barcode (= KeyCRM SKU); `items[].sku` is EVA's internal ID and is ignored.
+- `shipping.address.city_id` / `warehouse_id` are Nova Poshta refs identical to KeyCRM `city_ref` / `warehouse_ref`.
+- Payment method arrives lowercase (`cash_on_delivery`). Order IDs are strings such as `8-083089592`.
+
+Statuses settable through the API: 1 New, 11 Confirmed by seller, 12 Confirmed by buyer (requires
+`tracking_number`), 9 Cancelled by buyer, 10 Cancelled by seller (both require `reason_id`). Allowed: 1→9/10/11,
+11→12/9/10, 12→9/10. EVA sets 5 Shipped itself from TTN tracking. Seller deadlines: confirm within 24 h,
+buyer confirmation within 48 h, ship within 72 h; missed deadlines auto-cancel with commission.
+
+## Ownership (owner decisions 2026-10-20)
+
+| Event | Action |
+| --- | --- |
+| New EVA order created on/after the start date | Create KeyCRM order (source 9, `source_uuid` = EVA ID), stage New |
+| Matching hand-entered source 9 order exists (same TTN, else phone + SKU quantities + total) | Adopt: link locally, no KeyCRM write |
+| KeyCRM 2, 8, 9, 10 or 12 while EVA is 1 | EVA → 11 |
+| KeyCRM has a TTN and is 8/9/10/12 while EVA is 11 | EVA → 12 with that TTN |
+| KeyCRM 20 (Paid) or 4 | No EVA change: only a manager confirmation confirms stock |
+| EVA 9/10 while KeyCRM is 1/2/4/20 | KeyCRM → 19 |
+| EVA 9/10 after a TTN, KeyCRM 19 while EVA is active, TTN mismatch, unknown EVA code | Manual review |
+| EVA 1 for 20 h or more | Review warning (24 h deadline) |
+| Carrier `cash_recived` for the current TTN, single unpaid full COD payment | KeyCRM payment → paid; stage unchanged |
+
+- KeyCRM 19 carries no EVA cancellation reason; cancel on EVA manually with the correct reason.
+- Delivery stages 10/12/19 in KeyCRM come from the existing carrier synchronizer and KeyCRM delivery rules.
+- The store accepts cash on delivery only; NovaPay pays the seller directly. LiqPay and non-Nova-Poshta-branch or
+  parcel-locker deliveries (courier, Ukrposhta, Meest) are not imported and appear for manual handling.
+- New KeyCRM lines use the KeyCRM catalog name (English by project rule) found by SKU; an unknown SKU blocks import.
+- SMS triggers 11/12 are scoped to sources 2/3/7 and do not fire for source 9.
+
+## Operation
+
+MU-plugin `maruderm-eva-order-sync.php`, priority 25 on the five-minute `maruderm_keycrm_sync_new_ttn_statuses`
+host hook. Disabled until `maruderm_eva_order_sync_enabled` is true; `maruderm_eva_order_sync_since` (ISO-8601 UTC)
+is required. Links live in `maruderm_eva_order_sync_links`; state, retries and review rows in
+`maruderm_eva_order_sync_state` (Ukrainian admin notice); log source `maruderm-eva-order-sync`.
+
+Every write re-reads both systems, aborts on any change, and is read back. Writes are never retried in the same
+run; failed imports are retried next run, and a lost link is recovered by `source_uuid` without duplicates.
+
+Read-only preview (no writes, nothing persisted except the EVA token cache):
+
+```sh
+wp eva-orders preview
+```
+
+Validation: `php scripts/test-eva-order-sync.php` (offline), plus `php scripts/test-rozetka-status-sync.php`.
