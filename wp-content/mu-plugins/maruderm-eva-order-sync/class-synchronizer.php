@@ -8,6 +8,8 @@ final class Maruderm_Eva_Order_Synchronizer
     public const STATE = 'maruderm_eva_order_sync_state';
     /** EVA order ID => ['crm' => KeyCRM ID, 'closed' => bool]. Authoritative for hand-entered orders without source_uuid. */
     public const LINKS = 'maruderm_eva_order_sync_links';
+    /** Owner 2026-10-20: managers paste the KeyCRM TTN into EVA by hand, so pushing 11/12 to EVA is opt-in. */
+    public const PUSH = 'maruderm_eva_order_sync_push_enabled';
     private const LOCK = 'maruderm_eva_order_sync_lock';
     private const LOG = 'maruderm-eva-order-sync';
     private const OVERLAP = 600;
@@ -140,12 +142,15 @@ final class Maruderm_Eva_Order_Synchronizer
                 for ($step = 0; $step < 2; $step++) {
                     [$crm, $eva] = $this->pair($client, $crmId, $evaId);
                     $decision = Maruderm_Eva_Order_Policy::decide($crm, $eva);
+                    if ($decision['action'] === 'push_eva' && ! get_option(self::PUSH, false)) {
+                        $decision = ['target' => null, 'action' => 'manual', 'reason' => 'Оновіть статус на EVA вручну: ' . $decision['reason']];
+                    }
                     $row = ['eva' => $evaId, 'crm' => $crmId, 'eva_status' => (int) $eva['status'], 'crm_status' => (int) $crm['status_id']] + $decision;
                     if ($preview || ! in_array($decision['action'], ['push_eva', 'cancel_crm'], true)) { break; }
                     $this->apply($client, $crmId, $evaId, $crm, $eva, $decision);
                     $row['action'] = $decision['action'] === 'push_eva' ? 'eva_updated' : 'crm_updated';
                 }
-                if (in_array($row['action'], ['matched', 'waiting'], true) && Maruderm_Eva_Order_Policy::codReceipt($crm)) {
+                if (in_array($row['action'], ['matched', 'waiting', 'manual'], true) && Maruderm_Eva_Order_Policy::codReceipt($crm)) {
                     $row['payment'] = $preview ? 'would_mark_paid' : $this->markPaid($client, $crmId, $evaId, $crm);
                 }
                 // Completed orders stay queued until NovaPay's COD receipt is recorded.

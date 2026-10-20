@@ -161,7 +161,7 @@ final class Fixture {
     }
 }
 function fresh(): array {
-    $GLOBALS['options'] = [Maruderm_Eva_Order_Synchronizer::SINCE => '2026-10-19T00:00:00Z'];
+    $GLOBALS['options'] = [Maruderm_Eva_Order_Synchronizer::SINCE => '2026-10-19T00:00:00Z', Maruderm_Eva_Order_Synchronizer::PUSH => true];
     return [new Fixture(), new Maruderm_Eva_Order_Synchronizer()];
 }
 $writes = fn(Fixture $f) => count($f->writes);
@@ -192,9 +192,22 @@ $GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::STATE]['eva_cursor'] = 0;
 $s->sync($f, false);
 check(count(array_filter($f->writes, fn($w) => $w[1] === 'POST')) === 1 && get_option(Maruderm_Eva_Order_Synchronizer::LINKS)['8-2']['crm'] === $created, 'Lost link recovered by source_uuid, no duplicate');
 
-// Manager confirmation, then TTN: both EVA steps in one run.
+// Push is opt-in: by default the manager pastes the TTN into EVA and nothing is written there.
+$GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::PUSH] = false;
 $f->crm[$created]['status_id'] = 8;
 $f->crm[$created]['shipping']['tracking_code'] = '20450000000001';
+$report = $s->sync($f, false);
+check(! array_filter($f->writes, fn($w) => $w[0] === 'eva') && in_array('manual', array_column($report['orders'], 'action'), true), 'EVA untouched while push is disabled');
+$f->eva['8-2']['status'] = 12;
+$f->eva['8-2']['tracking_number'] = '20450000000001';
+check(array_column($s->sync($f, false)['orders'], 'action', 'eva')['8-2'] === 'matched', 'Hand-pasted TTN matches');
+$f->eva['8-2']['tracking_number'] = '20450000000009';
+check(array_column($s->sync($f, false)['orders'], 'action', 'eva')['8-2'] === 'review', 'Mistyped pasted TTN is reviewed');
+$f->eva['8-2']['status'] = 1;
+$f->eva['8-2']['tracking_number'] = null;
+
+// Manager confirmation, then TTN: both EVA steps in one run when push is enabled.
+$GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::PUSH] = true;
 $s->sync($f, false);
 check($f->eva['8-2']['status'] === 12 && $f->eva['8-2']['tracking_number'] === '20450000000001', 'EVA reaches 12 with TTN');
 check(array_column(array_filter($f->writes, fn($w) => $w[0] === 'eva'), 2) === [['status' => 11], ['status' => 12, 'tracking_number' => '20450000000001']], 'Sequential permitted transitions');

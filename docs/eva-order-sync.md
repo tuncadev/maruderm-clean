@@ -26,8 +26,9 @@ buyer confirmation within 48 h, ship within 72 h; missed deadlines auto-cancel w
 | --- | --- |
 | New EVA order created on/after the start date | Create KeyCRM order (source 9, `source_uuid` = EVA ID), stage New |
 | Matching hand-entered source 9 order exists (same TTN, else phone + SKU quantities + total) | Adopt: link locally, no KeyCRM write |
-| KeyCRM 2, 8, 9, 10 or 12 while EVA is 1 | EVA → 11 |
-| KeyCRM has a TTN and is 8/9/10/12 while EVA is 11 | EVA → 12 with that TTN |
+| KeyCRM 2, 8, 9, 10 or 12 while EVA is 1 | EVA → 11 (only with push enabled; otherwise reported as manual) |
+| KeyCRM has a TTN and is 8/9/10/12 while EVA is 11 | EVA → 12 with that TTN (only with push enabled) |
+| Same TTN in KeyCRM and EVA (pasted by hand) | Matched; a different TTN is reviewed |
 | KeyCRM 20 (Paid) or 4 | No EVA change: only a manager confirmation confirms stock |
 | EVA 9/10 while KeyCRM is 1/2/4/20 | KeyCRM → 19 |
 | EVA 9/10 after a TTN, KeyCRM 19 while EVA is active, TTN mismatch, unknown EVA code | Manual review |
@@ -40,6 +41,10 @@ buyer confirmation within 48 h, ship within 72 h; missed deadlines auto-cancel w
   parcel-locker deliveries (courier, Ukrposhta, Meest) are not imported and appear for manual handling.
 - New KeyCRM lines use the KeyCRM catalog name (English by project rule) found by SKU; an unknown SKU blocks import.
 - SMS triggers 11/12 are scoped to sources 2/3/7 and do not fire for source 9.
+
+Push to EVA is off by default (`maruderm_eva_order_sync_push_enabled`): managers create the TTN in KeyCRM and
+paste it into the EVA cabinet themselves. The synchronizer then only imports orders, mirrors EVA cancellations,
+warns about the 24 h deadline and records COD receipts in KeyCRM.
 
 ## Operation
 
