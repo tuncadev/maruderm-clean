@@ -21,6 +21,8 @@ final class Maruderm_Eva_Order_Policy
     /** Owner rule 2026-10-20: only a manager confirmation (or a later TTN stage) confirms on EVA; Paid (20) alone never does. */
     public const CRM_CONFIRMED = [2, 8, 9, 10, 12];
     public const CRM_WITH_TTN = [8, 9, 10, 12];
+    /** TTN created or ready to send; the carrier has not accepted the parcel yet when shipping_status is invoice. */
+    public const CRM_UNSHIPPED_TTN = [8, 9];
     public const CRM_CANCELED = 19;
 
     /** EVA requires seller confirmation within 24 hours of creation. */
@@ -44,7 +46,13 @@ final class Maruderm_Eva_Order_Policy
             if (in_array($current, self::CRM_BEFORE_TTN, true)) {
                 return ['target' => self::CRM_CANCELED, 'action' => 'cancel_crm', 'reason' => 'Замовлення скасовано на EVA'];
             }
-            return self::review('EVA скасувала замовлення після створення ТТН або завершення в KeyCRM');
+            // TTNs are created automatically at New; a TTN not yet handed to the carrier does not block cancellation.
+            // KeyCRM automation on stage 19 then prompts the manager to delete the TTN inside KeyCRM.
+            $shipment = strtolower(trim((string) ($crm['shipping']['shipping_status'] ?? '')));
+            if (in_array($current, self::CRM_UNSHIPPED_TTN, true) && in_array($shipment, ['', 'invoice'], true)) {
+                return ['target' => self::CRM_CANCELED, 'action' => 'cancel_crm', 'reason' => 'Замовлення скасовано на EVA; видаліть ТТН у KeyCRM'];
+            }
+            return self::review('EVA скасувала замовлення, а посилку вже передано перевізнику або замовлення завершено');
         }
         if ($current === self::CRM_CANCELED) {
             // EVA demands a cancellation reason that KeyCRM stage 19 does not carry; never invent one.

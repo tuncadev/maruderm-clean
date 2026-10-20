@@ -30,8 +30,8 @@ buyer confirmation within 48 h, ship within 72 h; missed deadlines auto-cancel w
 | KeyCRM has a TTN and is 8/9/10/12 while EVA is 11 | EVA → 12 with that TTN (only with push enabled) |
 | Same TTN in KeyCRM and EVA (pasted by hand) | Matched; a different TTN is reviewed |
 | KeyCRM 20 (Paid) or 4 | No EVA change: only a manager confirmation confirms stock |
-| EVA 9/10 while KeyCRM is 1/2/4/20 | KeyCRM → 19 |
-| EVA 9/10 after a TTN, KeyCRM 19 while EVA is active, TTN mismatch, unknown EVA code | Manual review |
+| EVA 9/10 while KeyCRM is 1/2/4/20, or 8/9 with a TTN not yet handed over (`shipping_status` invoice) | KeyCRM → 19; KeyCRM automation prompts deleting the TTN |
+| EVA 9/10 after handover/dispatch, KeyCRM 19 while EVA is active, TTN mismatch, unknown EVA code | Manual review |
 | EVA 1 for 20 h or more | Review warning (24 h deadline) |
 | Carrier `cash_recived` for the current TTN, single unpaid full COD payment | KeyCRM payment → paid; stage unchanged |
 
@@ -45,6 +45,9 @@ buyer confirmation within 48 h, ship within 72 h; missed deadlines auto-cancel w
 Push to EVA is off by default (`maruderm_eva_order_sync_push_enabled`): managers create the TTN in KeyCRM and
 paste it into the EVA cabinet themselves. The synchronizer then only imports orders, mirrors EVA cancellations,
 warns about the 24 h deadline and records COD receipts in KeyCRM.
+
+TTNs are created, and deleted on cancellation, only inside KeyCRM by its automations (owner decision 2026-10-20);
+this plugin never calls the Nova Poshta API.
 
 ## Operation
 

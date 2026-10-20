@@ -62,7 +62,15 @@ check($d(crm(1, 2), eva('8-1', 12, ['tracking_number' => '205']))['action'] === 
 check($d(crm(1, 10, '', '204'), eva('8-1', 5, ['tracking_number' => '204']))['action'] === 'matched', 'Shipped tracked by carrier');
 foreach ([9, 10] as $s) {
     foreach ([1, 2, 4, 20] as $c) { check($d(crm(1, $c), eva('8-1', $s))['target'] === 19, "EVA $s cancels CRM $c"); }
-    foreach ([8, 9, 10, 12] as $c) { check($d(crm(1, $c, '', '204'), eva('8-1', $s))['action'] === 'review', "EVA $s after TTN reviewed"); }
+    foreach ([8, 9] as $c) {
+        foreach (['invoice', ''] as $ship) {
+            $o = crm(1, $c, '', '204'); $o['shipping']['shipping_status'] = $ship;
+            check($d($o, eva('8-1', $s))['target'] === 19, "EVA $s cancels CRM $c with unsent TTN");
+        }
+        $o = crm(1, $c, '', '204'); $o['shipping']['shipping_status'] = 'transit';
+        check($d($o, eva('8-1', $s))['action'] === 'review', "EVA $s after handover reviewed");
+    }
+    foreach ([10, 12] as $c) { check($d(crm(1, $c, '', '204'), eva('8-1', $s))['action'] === 'review', "EVA $s after dispatch reviewed"); }
     check($d(crm(1, 19), eva('8-1', $s))['action'] === 'matched', 'Both canceled');
 }
 foreach ([1, 11, 12] as $s) { check($d(crm(1, 19), eva('8-1', $s))['action'] === 'review', 'CRM cancel never invents EVA reason'); }
