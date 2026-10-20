@@ -37,8 +37,8 @@ buyer confirmation within 48 h, ship within 72 h; missed deadlines auto-cancel w
 
 - KeyCRM 19 carries no EVA cancellation reason; cancel on EVA manually with the correct reason.
 - Delivery stages 10/12/19 in KeyCRM come from the existing carrier synchronizer and KeyCRM delivery rules.
-- The store accepts cash on delivery only; NovaPay pays the seller directly. LiqPay and non-Nova-Poshta-branch or
-  parcel-locker deliveries (courier, Ukrposhta, Meest) are not imported and appear for manual handling.
+- The store accepts cash on delivery only; NovaPay pays the seller directly. LiqPay orders and deliveries other than a Nova Poshta
+  branch or parcel locker (courier, Ukrposhta, Meest) are not imported and appear for manual handling.
 - New KeyCRM lines use the KeyCRM catalog name (English by project rule) found by SKU; an unknown SKU blocks import.
 - SMS triggers 11/12 are scoped to sources 2/3/7 and do not fire for source 9.
 
