@@ -105,6 +105,8 @@ check(Maruderm_Eva_Order_Policy::codReceipt($cod('cash_recived', '204', ['status
 check(Maruderm_Eva_Order_Policy::codReceipt($cod('cash_recived', '204', ['payments' => [['status' => 'paid']]])) === null, 'Already paid is idempotent');
 $split = $cod('cash_recived'); $split['payments'][] = $split['payments'][0];
 check(Maruderm_Eva_Order_Policy::codReceipt($split) === null, 'Split payments need manual review');
+$withCancelled = $cod('cash_recived'); $withCancelled['payments'][] = ['id' => 9, 'payment_method_id' => 2, 'amount' => 615, 'status' => 'canceled'];
+check(Maruderm_Eva_Order_Policy::codReceipt($withCancelled)['id'] === 501, 'Cancelled payments are ignored');
 check(Maruderm_Eva_Order_Policy::codReceipt($cod('cash_recived', '204', ['payments' => [['payment_method_id' => 1]]])) === null, 'Non-COD method untouched');
 check($throws(eva('8-1', 1, ['items' => [['article' => '8682397030758', 'quantity' => 0, 'price' => '615']]]), $offers), 'Zero quantity');
 check(Maruderm_Eva_Order_Mapper::candidates(eva('8-1', 12, ['tracking_number' => '204']), [crm(36, 8, '', '204'), crm(37, 8, '', '999')]) === [36], 'Adopt by TTN');

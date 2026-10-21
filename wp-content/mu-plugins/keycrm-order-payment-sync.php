@@ -95,6 +95,8 @@ final class Maruderm_KeyCRM_Order_Payment_Sync
         $payments = isset($remote_order['payments']) && is_array($remote_order['payments'])
             ? $remote_order['payments']
             : [];
+        // A payment replaced by the details sync stays cancelled in KeyCRM; only the active one counts.
+        $payments = array_values(array_filter($payments, static fn($p) => is_array($p) && ($p['status'] ?? '') !== 'canceled' && empty($p['is_expense'])));
 
         if ($payments === []) {
             $this->create_payment($order, $keycrm_order_id, $payment_method_id, $api_token);
@@ -161,6 +163,7 @@ final class Maruderm_KeyCRM_Order_Payment_Sync
             $payments = ! is_wp_error($remote_order) && isset($remote_order['payments']) && is_array($remote_order['payments'])
                 ? $remote_order['payments']
                 : [];
+            $payments = array_values(array_filter($payments, static fn($p) => is_array($p) && ($p['status'] ?? '') !== 'canceled'));
             $payment = reset($payments);
             $payment_id = is_array($payment) ? absint($payment['id'] ?? 0) : 0;
         }

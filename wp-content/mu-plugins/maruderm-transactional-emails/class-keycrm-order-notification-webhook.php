@@ -154,7 +154,9 @@ final class Maruderm_KeyCRM_Order_Notification_Webhook
 
         $buyer = is_array($order['buyer'] ?? null) ? $order['buyer'] : [];
         $delivery = is_array($order['delivery'] ?? null) ? $order['delivery'] : [];
-        $payment = is_array($order['payments'][0] ?? null) ? $order['payments'][0] : [];
+        // First payment KeyCRM still counts; a replaced (cancelled) payment must not describe the order.
+        $active = array_values(array_filter(is_array($order['payments'] ?? null) ? $order['payments'] : [], static fn($p) => is_array($p) && ($p['status'] ?? '') !== 'canceled'));
+        $payment = $active[0] ?? [];
 
         return [
             'order_number' => '#' . (string) ($order['source_uuid'] ?? $order['id'] ?? ''),

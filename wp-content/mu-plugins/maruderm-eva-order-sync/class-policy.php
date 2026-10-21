@@ -93,7 +93,9 @@ final class Maruderm_Eva_Order_Policy
      */
     public static function codReceipt(array $crm): ?array
     {
-        $payments = $crm['payments'] ?? [];
+        $payments = is_array($crm['payments'] ?? null)
+            ? array_values(array_filter($crm['payments'], static fn($p) => is_array($p) && ($p['status'] ?? '') !== 'canceled'))
+            : [];
         if ((int) ($crm['source_id'] ?? 0) !== self::SOURCE_ID || (int) ($crm['status_id'] ?? 0) === self::CRM_CANCELED
             || ! is_array($payments) || count($payments) !== 1) { return null; }
         $payment = reset($payments);

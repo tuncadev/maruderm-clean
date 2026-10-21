@@ -64,6 +64,9 @@ function resetFixture() {
 }
 $r = fixture();
 check(decision($r) === null, 'Delivery is not confirmed payment');
+$r = fixture(); $r['shipping']['last_history']['shipping_status'] = 'cash_recived';
+$r['payments'][] = ['id' => 99, 'payment_method_id' => 2, 'amount' => '630.00', 'source_currency' => 'UAH', 'status' => 'canceled', 'is_expense' => false];
+check((int) (decision($r)['id'] ?? 0) === (int) $r['payments'][0]['id'], 'Cancelled replaced payment is ignored');
 foreach (['invoice', 'transit', 'pickup', 'delivered', 'cash_on_delivery', 'returned', 'unknown'] as $status) {
     $r = fixture(); $r['shipping']['last_history']['shipping_status'] = $status;
     check(decision($r) === null, 'Do not assert payment from ' . $status);

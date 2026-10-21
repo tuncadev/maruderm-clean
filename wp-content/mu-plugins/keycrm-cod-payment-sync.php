@@ -123,7 +123,9 @@ final class Maruderm_KeyCRM_COD_Payment_Sync
             || (int) round((float) ($remote['grand_total'] ?? 0) * 100) !== (int) round((float) $total * 100)
             || (float) $total <= 0 || $currency !== 'UAH') { return null; }
         $payments = $remote['payments'] ?? [];
-        // Split, partial, expense and canceled payments require manual reconciliation.
+        // Cancelled payments (e.g. replaced after a checkout method change) are ignored, as KeyCRM does.
+        $payments = is_array($payments) ? array_values(array_filter($payments, static fn($p) => is_array($p) && ($p['status'] ?? '') !== 'canceled')) : $payments;
+        // Split, partial and expense payments require manual reconciliation.
         if (! is_array($payments) || count($payments) !== 1) { return null; }
         $payment = reset($payments);
         if (! is_array($payment) || (int) ($payment['id'] ?? 0) <= 0 || ! empty($payment['is_expense'])

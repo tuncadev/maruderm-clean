@@ -145,3 +145,14 @@ Owner request 2026-10-21: a manager who receives a bank transfer sets the Woo or
 `keycrm-order-payment-sync.php` treats `keycrm-20` as a paid status, records `date_paid` if missing, and marks the
 existing KeyCRM payment paid. KeyCRM's «ТТН авто: оплата отримана» triggers then create the TTN after 10 minutes.
 Validate with `php scripts/test-cod-payment-sync.php`.
+
+## Unpaid payment kept in step with WooCommerce
+
+`keycrm-payment-details-sync.php` (owner request 2026-10-21): woo-keycrm creates the KeyCRM payment on the first
+checkout attempt and never updates it, so a buyer switching from card to bank transfer left KeyCRM on the card.
+After checkout, admin edits and status changes, a linked website order whose single active KeyCRM payment is unpaid
+and differs in method or amount gets a new unpaid payment (current method and total) and the old one is set
+`canceled`. Nothing is deleted; paid, split and missing payments are never touched; cancelled/refunded/failed
+orders are skipped. KeyCRM's public API ignores `payment_method_id` on payment update, hence the replacement.
+All payment readers (payment sync, COD reconciliation, EVA, notification e-mail) ignore cancelled payments.
+Validate with `php scripts/test-keycrm-payment-details-sync.php` plus the payment and COD suites.

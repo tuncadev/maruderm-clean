@@ -154,7 +154,7 @@ final class Maruderm_Eva_Order_Synchronizer
                     $row['payment'] = $preview ? 'would_mark_paid' : $this->markPaid($client, $crmId, $evaId, $crm);
                 }
                 // Completed orders stay queued until NovaPay's COD receipt is recorded.
-                $paid = ! array_filter($crm['payments'] ?? [], fn($p) => ($p['status'] ?? '') !== 'paid');
+                $paid = ! array_filter($crm['payments'] ?? [], fn($p) => ! in_array($p['status'] ?? '', ['paid', 'canceled'], true));
                 if ($row['action'] === 'matched' && ((int) $crm['status_id'] === 19 || ((int) $crm['status_id'] === 12 && ($paid || ($row['payment'] ?? '') === 'paid')))) {
                     $links[$evaId]['closed'] = true;
                 }
