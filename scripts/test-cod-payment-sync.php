@@ -55,8 +55,9 @@ check($sync->paid_statuses(['keycrm-20'])===['keycrm-20'],'No duplicate paid sta
 $GLOBALS['order']=new WC_Order();$GLOBALS['order']->method='bacs';$GLOBALS['calls']=[];
 $sync->record_manual_payment(6613,$GLOBALS['order']);
 check($GLOBALS['order']->datePaid!==null && $GLOBALS['order']->saves===1 && count($GLOBALS['order']->notes)===1,'Manual paid stage records payment date once');
+check(count($GLOBALS['calls'])===2 && json_decode($GLOBALS['calls'][1][1]['body'],true)===['status'=>'paid'],'Paid stage marks KeyCRM paid without the removed status callback');
 $sync->handle_status_change(6613,'wait-prepayment','keycrm-20',$GLOBALS['order']);
-check(count($GLOBALS['calls'])===2 && json_decode($GLOBALS['calls'][1][1]['body'],true)===['status'=>'paid'],'Bank transfer payment marked paid in KeyCRM');
+check(count($GLOBALS['calls'])===2,'No second payment write in the same request');
 $before=$GLOBALS['order']->datePaid;$sync->record_manual_payment(6613,$GLOBALS['order']);
 check($GLOBALS['order']->datePaid===$before && $GLOBALS['order']->saves===1,'Existing payment date preserved');
 echo "PASS: unpaid COD stages/completion skipped; recorded payment succeeds after earlier unpaid callback; deduplication; manual Paid stage records payment and syncs KeyCRM\n";

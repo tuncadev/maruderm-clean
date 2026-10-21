@@ -143,7 +143,8 @@ https://help.keycrm.app/uk/process-automation-api-and-more/avutomation-in-keycrm
 
 Owner request 2026-10-21: a manager who receives a bank transfer sets the Woo order to «Оплачено» (`keycrm-20`).
 `keycrm-order-payment-sync.php` treats `keycrm-20` as a paid status, records `date_paid` if missing, and marks the
-existing KeyCRM payment paid. KeyCRM's «ТТН авто: оплата отримана» triggers then create the TTN after 10 minutes.
+existing KeyCRM payment paid directly from the `woocommerce_order_status_keycrm-20` hook. This is the only
+stage that writes a payment; the general status-change payment callback stays removed (see above). KeyCRM's «ТТН авто: оплата отримана» triggers then create the TTN after 10 minutes.
 Validate with `php scripts/test-cod-payment-sync.php`.
 
 ## Unpaid payment kept in step with WooCommerce

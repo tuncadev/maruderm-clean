@@ -38,8 +38,9 @@ final class Maruderm_KeyCRM_Order_Payment_Sync
     }
 
     /**
-     * Runs before woocommerce_order_status_changed, so the payment sync below sees a recorded payment and marks the
-     * existing KeyCRM payment paid; KeyCRM's "payment became paid" automation then creates the TTN.
+     * Records the payment and synchronizes it immediately. The general status-change payment callback is removed on
+     * purpose by Maruderm_KeyCRM_Order_Status_Sync (stage changes alone never write payments); «Оплачено» is the one
+     * explicit, owner-requested exception. KeyCRM's "payment became paid" automation then creates the TTN.
      */
     public function record_manual_payment(int $order_id, $order = null): void
     {
@@ -50,6 +51,7 @@ final class Maruderm_KeyCRM_Order_Payment_Sync
         $order->set_date_paid(time());
         $order->save();
         $order->add_order_note('Оплату підтверджено статусом «Оплачено»; оплату в KeyCRM буде позначено як сплачену.');
+        $this->synchronize($order_id, $order);
     }
 
     public function handle_status_change(int $order_id, string $from, string $to, $order): void
