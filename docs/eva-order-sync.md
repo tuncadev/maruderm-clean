@@ -42,7 +42,7 @@ buyer confirmation within 48 h, ship within 72 h; missed deadlines auto-cancel w
 - New KeyCRM lines use the KeyCRM catalog name (English by project rule) found by SKU; an unknown SKU blocks import.
 - SMS triggers 11/12 are scoped to sources 2/3/7 and do not fire for source 9.
 
-Push to EVA is off by default (`maruderm_eva_order_sync_push_enabled`): managers create the TTN in KeyCRM and
+Production: push enabled by the owner on 2026-10-21 (first push: EVA 8-083147915 → 12 with TTN). Push to EVA is off by default (`maruderm_eva_order_sync_push_enabled`): managers create the TTN in KeyCRM and
 paste it into the EVA cabinet themselves. The synchronizer then only imports orders, mirrors EVA cancellations,
 warns about the 24 h deadline and records COD receipts in KeyCRM.
 
