@@ -3,9 +3,10 @@
 define('ABSPATH', __DIR__);
 $GLOBALS['calls']=[];
 function add_action(...$args) {}
+function add_filter(...$args) {}
 function wc_get_order($id) {return $GLOBALS['order'];}
 function absint($v) {return abs((int)$v);}
-function get_option(...$args) {return ['api_key'=>'test-only','cod'=>6,'hutko'=>2];}
+function get_option(...$args) {return ['api_key'=>'test-only','cod'=>6,'hutko'=>2,'bacs'=>3];}
 function is_wp_error($v) {return false;}
 function wp_json_encode($v) {return json_encode($v);}
 function wp_remote_request($url,$args) {
@@ -26,6 +27,10 @@ class WC_Order {
     function update_meta_data($k,$v){$this->meta[$k]=$v;}
     function save_meta_data(){}
     function get_id(){return 6613;}
+    public array $notes=[];public int $saves=0;
+    function set_date_paid($t){$this->datePaid=new DateTimeImmutable('@'.$t);}
+    function save(){$this->saves++;}
+    function add_order_note($n){$this->notes[]=$n;}
 }
 function check($v,$m){if(!$v)throw new RuntimeException($m);}
 require __DIR__.'/../wp-content/mu-plugins/keycrm-order-payment-sync.php';
@@ -43,4 +48,15 @@ check(count($GLOBALS['calls'])===2,'Real payment later in the same request still
 check(json_decode($GLOBALS['calls'][1][1]['body'],true)===['status'=>'paid'],'Confirmed payment payload');
 $sync->handle_payment_complete(6613);
 check(count($GLOBALS['calls'])===2,'Confirmed payment is processed once');
-echo "PASS: unpaid COD stages/completion skipped; recorded payment succeeds after earlier unpaid callback; deduplication\n";
+// «Оплачено» set by a manager (bank transfer received) records the payment and marks KeyCRM paid.
+$sync=new Maruderm_KeyCRM_Order_Payment_Sync();
+check($sync->paid_statuses(['processing','completed'])===['processing','completed','keycrm-20'],'Paid stage counts as paid');
+check($sync->paid_statuses(['keycrm-20'])===['keycrm-20'],'No duplicate paid status');
+$GLOBALS['order']=new WC_Order();$GLOBALS['order']->method='bacs';$GLOBALS['calls']=[];
+$sync->record_manual_payment(6613,$GLOBALS['order']);
+check($GLOBALS['order']->datePaid!==null && $GLOBALS['order']->saves===1 && count($GLOBALS['order']->notes)===1,'Manual paid stage records payment date once');
+$sync->handle_status_change(6613,'wait-prepayment','keycrm-20',$GLOBALS['order']);
+check(count($GLOBALS['calls'])===2 && json_decode($GLOBALS['calls'][1][1]['body'],true)===['status'=>'paid'],'Bank transfer payment marked paid in KeyCRM');
+$before=$GLOBALS['order']->datePaid;$sync->record_manual_payment(6613,$GLOBALS['order']);
+check($GLOBALS['order']->datePaid===$before && $GLOBALS['order']->saves===1,'Existing payment date preserved');
+echo "PASS: unpaid COD stages/completion skipped; recorded payment succeeds after earlier unpaid callback; deduplication; manual Paid stage records payment and syncs KeyCRM\n";

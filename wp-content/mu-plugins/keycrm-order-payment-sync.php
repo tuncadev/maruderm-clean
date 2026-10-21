@@ -17,6 +17,8 @@ final class Maruderm_KeyCRM_Order_Payment_Sync
     private const PAYMENT_ID_META = '_keycrm_payment_id';
     private const PAYMENT_STATUS_META = '_keycrm_last_payment_status';
     private const LOG_SOURCE = 'maruderm-keycrm-payment-sync';
+    /** WooCommerce slug of KeyCRM stage 20 «Оплачено». */
+    private const PAID_STATUS = 'keycrm-20';
 
     /** @var array<int, bool> */
     private array $processed_orders = [];
@@ -25,6 +27,29 @@ final class Maruderm_KeyCRM_Order_Payment_Sync
     {
         add_action('woocommerce_order_status_changed', [$this, 'handle_status_change'], 20, 4);
         add_action('woocommerce_payment_complete', [$this, 'handle_payment_complete'], 20);
+        add_filter('woocommerce_order_is_paid_statuses', [$this, 'paid_statuses']);
+        add_action('woocommerce_order_status_' . self::PAID_STATUS, [$this, 'record_manual_payment'], 10, 2);
+    }
+
+    /** «Оплачено» is an explicit payment confirmation, e.g. a bank transfer received (owner request 2026-10-21). */
+    public function paid_statuses(array $statuses): array
+    {
+        return in_array(self::PAID_STATUS, $statuses, true) ? $statuses : array_merge($statuses, [self::PAID_STATUS]);
+    }
+
+    /**
+     * Runs before woocommerce_order_status_changed, so the payment sync below sees a recorded payment and marks the
+     * existing KeyCRM payment paid; KeyCRM's "payment became paid" automation then creates the TTN.
+     */
+    public function record_manual_payment(int $order_id, $order = null): void
+    {
+        $order = $order instanceof WC_Order ? $order : wc_get_order($order_id);
+        if (! $order instanceof WC_Order || $order->get_date_paid() !== null) {
+            return;
+        }
+        $order->set_date_paid(time());
+        $order->save();
+        $order->add_order_note('Оплату підтверджено статусом «Оплачено»; оплату в KeyCRM буде позначено як сплачену.');
     }
 
     public function handle_status_change(int $order_id, string $from, string $to, $order): void
