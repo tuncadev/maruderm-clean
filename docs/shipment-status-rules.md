@@ -153,6 +153,6 @@ checkout attempt and never updates it, so a buyer switching from card to bank tr
 After checkout, admin edits and status changes, a linked website order whose single active KeyCRM payment is unpaid
 and differs in method or amount gets a new unpaid payment (current method and total) and the old one is set
 `canceled`. Nothing is deleted; paid, split and missing payments are never touched; cancelled/refunded/failed
-orders are skipped. KeyCRM's public API ignores `payment_method_id` on payment update, hence the replacement.
+orders, and any order past pending/on-hold/processing/New/Confirmed/awaiting payment, are skipped. KeyCRM's public API ignores `payment_method_id` on payment update, hence the replacement.
 All payment readers (payment sync, COD reconciliation, EVA, notification e-mail) ignore cancelled payments.
 Validate with `php scripts/test-keycrm-payment-details-sync.php` plus the payment and COD suites.

@@ -59,6 +59,11 @@ $order = new WC_Order(); $order->method = 'cod'; $order->total = 1200.0;
 [$s, $fn] = crm([['id' => 10, 'payment_method_id' => 6, 'amount' => 981, 'status' => 'not_paid']]);
 check($sync->reconcile($order, $fn) === 'replaced' && $s['writes'][0][2]['amount'] === 1200.0, 'Total change replaced');
 
+foreach (['pending', 'processing', 'keycrm-new', 'confirmed', 'wait-prepayment'] as $status) {
+    $o = new WC_Order(); $o->status = $status; [$s, $fn] = crm([$card]);
+    check($sync->reconcile($o, $fn) === 'replaced', "Open status $status corrected");
+}
+
 // Never touch paid, split, missing or cancelled-order payments.
 $order = new WC_Order();
 [$s, $fn] = crm([['id' => 1, 'payment_method_id' => 2, 'amount' => 981, 'status' => 'paid']]);
@@ -69,7 +74,7 @@ check($sync->reconcile($order, $fn) === 'skipped' && $s['writes'] === [], 'Split
 check($sync->reconcile($order, $fn) === 'skipped', 'No payment yet: nothing created here');
 [$s, $fn] = crm([$card, ['id' => 9, 'payment_method_id' => 3, 'amount' => 981, 'status' => 'canceled']]);
 check($sync->reconcile($order, $fn) === 'replaced', 'Earlier cancelled payments are ignored');
-foreach (['cancelled', 'refunded', 'failed', 'checkout-draft', 'keycrm-19'] as $status) {
+foreach (['cancelled', 'refunded', 'failed', 'checkout-draft', 'keycrm-19', 'keycrm-12', 'completed', 'ttn-created', 'ready-to-send', 'departing', 'keycrm-20'] as $status) {
     $o = new WC_Order(); $o->status = $status; [$s, $fn] = crm([$card]);
     check($sync->reconcile($o, $fn) === 'skipped' && $s['writes'] === [], "Status $status skipped");
 }

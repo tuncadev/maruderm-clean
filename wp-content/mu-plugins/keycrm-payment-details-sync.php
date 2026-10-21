@@ -6,7 +6,7 @@
  * switches from card to bank transfer leaves KeyCRM showing the card (owner report 2026-10-21, Woo 6632 / KeyCRM 38).
  * KeyCRM's public API ignores payment_method_id on update, so the payment is replaced instead: a new unpaid payment
  * with the current method and total is added, then the old one is cancelled. Nothing is deleted; paid payments are
- * never touched; KeyCRM ignores cancelled payments in payment status and automation conditions.
+ * never touched, nor are orders past the pre-shipping stages; KeyCRM ignores cancelled payments in payment status and automation conditions.
  *
  * @package Maruderm
  */
@@ -21,7 +21,8 @@ final class Maruderm_KeyCRM_Payment_Details_Sync
     private const SETTINGS_OPTION = 'woocommerce_integration-keycrm_settings';
     private const ORDER_ID_META = '_keycrm_order_id';
     private const LOG_SOURCE = 'maruderm-keycrm-payment-details-sync';
-    private const SKIP_STATUSES = ['cancelled', 'refunded', 'failed', 'checkout-draft', 'keycrm-19'];
+    /** Only open orders before the TTN: finished orders keep their payment history (COD reconciliation owns those). */
+    private const OPEN_STATUSES = ['pending', 'on-hold', 'processing', 'keycrm-new', 'confirmed', 'wait-prepayment'];
 
     /** @var array<int, bool> */
     private array $processed = [];
@@ -67,7 +68,7 @@ final class Maruderm_KeyCRM_Payment_Details_Sync
         $crm_id = absint($order->get_meta(self::ORDER_ID_META));
         $method_id = self::mapped_method($order);
         $total = round((float) $order->get_total(), 2);
-        if ($crm_id <= 0 || $method_id <= 0 || $total <= 0 || in_array($order->get_status(), self::SKIP_STATUSES, true)
+        if ($crm_id <= 0 || $method_id <= 0 || $total <= 0 || ! in_array($order->get_status(), self::OPEN_STATUSES, true)
             || ($order->is_paid() && $order->get_date_paid() !== null)) {
             return 'skipped';
         }
