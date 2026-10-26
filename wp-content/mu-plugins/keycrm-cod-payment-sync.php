@@ -1,6 +1,7 @@
 <?php
 /** Confirm COD receipts independently of shipment/order stages. */
 if (! defined('ABSPATH')) { exit; }
+require_once __DIR__ . '/maruderm-novapay-cod-receipt.php';
 
 final class Maruderm_KeyCRM_COD_Payment_Sync
 {
@@ -114,7 +115,7 @@ final class Maruderm_KeyCRM_COD_Payment_Sync
         }
     }
 
-    /** Pure decision: delivery alone is never evidence that the seller received COD. */
+    /** Delivery requires per-TTN payment-control evidence; ordinary COD needs cash received. */
     public static function confirmedPayment(array $remote, int $wooId, int $remoteId, int $method, $total, string $currency, bool $ownerConfirmed): ?array
     {
         if ($method <= 0 || (int) ($remote['id'] ?? 0) !== $remoteId || (int) ($remote['source_id'] ?? 0) !== 2
@@ -133,14 +134,10 @@ final class Maruderm_KeyCRM_COD_Payment_Sync
             || ($payment['source_currency'] ?? '') !== $currency
             || (int) round((float) ($payment['amount'] ?? 0) * 100) !== (int) round((float) $total * 100)
             || ! in_array($payment['status'] ?? '', ['paid', 'not_paid'], true)) { return null; }
-        $shipping = $remote['shipping'] ?? [];
-        $history = $shipping['last_history'] ?? [];
-        $received = ($history['shipping_status'] ?? $shipping['shipping_status'] ?? '') === 'cash_recived'
-            && ! empty($shipping['tracking_code'])
-            && ($history['tracking_code'] ?? '') === $shipping['tracking_code'];
         // An owner-confirmed repair is restricted to an already completed order.
-        if ($payment['status'] !== 'paid' && ! $received
-            && ! ($ownerConfirmed && (int) ($remote['status_id'] ?? 0) === 12)) { return null; }
+        if ($payment['status'] !== 'paid'
+            && ! ($ownerConfirmed && (int) ($remote['status_id'] ?? 0) === 12)
+            && ! Maruderm_NovaPay_COD_Receipt::received($remote['shipping'] ?? [], $total)) { return null; }
         return $payment;
     }
 

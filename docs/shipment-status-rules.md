@@ -90,9 +90,12 @@ Validate with `php scripts/test-bidirectional-status.php` and
 host hook. It paginates website source2 orders, including completed orders,
 and checks exact Woo/CRM identity, COD method, UAH totals and the single existing
 full payment. Split, missing, canceled, mismatched or partial payments require review.
-Only explicit carrier `cash_recived` history matching the current TTN, or a CRM
-payment already marked `paid`, confirms payment automatically. Delivered and
-COD-transfer-pending shipments alone never assert payment.
+Explicit carrier `cash_received` history (including legacy `cash_recived`) matching the current TTN, or a CRM
+payment already marked `paid`, confirms payment automatically. For NovaPay payment control, delivered history
+can also confirm payment after a fresh Nova Poshta tracking read verifies that exact TTN, code 9 and a positive
+`AfterpaymentOnGoodsCost` equal to the full order/payment total. The shared `Maruderm_NovaPay_COD_Receipt`
+helper uses the existing `wcus_nova_post_api_key` option. Delivery alone, missing credentials, an amount mismatch
+and COD-transfer-pending shipments never assert payment. Carrier evidence is checked again before writing.
 
 The existing payment is updated and read back before recording Woo `date_paid`.
 Fulfillment stage, stock and transaction IDs are preserved. Shared per-order locks,
@@ -102,7 +105,7 @@ The batch cursor is `maruderm_keycrm_cod_payment_sync_state`; warnings use
 can use `reconcileOrder($wooId, true)` via targeted WP-CLI after a before-state backup.
 The scheduler never supplies that override. No refund, receipt or TTN is created.
 
-Validate with `php scripts/test-cod-payment-reconciliation.php`.
+Validate with `php scripts/test-cod-payment-reconciliation.php` and `php scripts/test-novapay-cod-receipt.php`.
 
 ## Order acceptance and SMS rules
 

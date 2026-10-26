@@ -4,17 +4,21 @@
  * EVA owns buyer/marketplace cancellation; the carrier synchronizer owns KeyCRM delivery stages.
  * Unknown EVA codes and conflicts fail closed to manual review.
  */
+require_once dirname(__DIR__) . '/maruderm-novapay-cod-receipt.php';
+
 final class Maruderm_Eva_Order_Policy
 {
     public const SOURCE_ID = 9;
 
     public const EVA_NEW = 1;
     public const EVA_SHIPPED = 5;
+    /** EVA's delivered orders report 7 (observed on completed orders 2026-10-26). */
+    public const EVA_DELIVERED = 7;
     public const EVA_CANCELED_BUYER = 9;
     public const EVA_CANCELED_SELLER = 10;
     public const EVA_CONFIRMED_SELLER = 11;
     public const EVA_CONFIRMED_BUYER = 12;
-    public const EVA_KNOWN = [1, 5, 9, 10, 11, 12];
+    public const EVA_KNOWN = [1, 5, 7, 9, 10, 11, 12];
 
     /** KeyCRM stages: 1 New, 2 Confirmed, 4 Awaiting payment, 8 TTN created, 9 Ready, 10 Departing, 12 Completed, 19 Canceled, 20 Paid. */
     public const CRM_BEFORE_TTN = [1, 2, 4, 20];
@@ -76,7 +80,7 @@ final class Maruderm_Eva_Order_Policy
             }
             return ['target' => null, 'action' => 'waiting', 'reason' => 'Очікує ТТН у KeyCRM'];
         }
-        // 12 and 5: EVA already holds a TTN and tracks the carrier itself.
+        // 12, 5 and 7: EVA already holds a TTN and tracks the carrier itself.
         if ($crmTtn !== '' && $evaTtn !== '' && ! hash_equals($crmTtn, $evaTtn)) {
             return self::review('ТТН у KeyCRM і EVA відрізняються');
         }
@@ -88,7 +92,7 @@ final class Maruderm_Eva_Order_Policy
 
     /**
      * Cash on delivery reaches the seller through NovaPay, not EVA. Mirrors the website COD rule: only carrier
-     * history "cash_recived" for the current TTN confirms receipt; delivery alone never does. Returns the single
+     * cash-received history or verified delivered payment control confirms receipt. Returns the single
      * full COD payment still to be marked paid, or null.
      */
     public static function codReceipt(array $crm): ?array
@@ -104,12 +108,7 @@ final class Maruderm_Eva_Order_Policy
             || (int) ($payment['payment_method_id'] ?? 0) !== Maruderm_Eva_Order_Mapper::PAYMENT_COD
             || ($payment['source_currency'] ?? 'UAH') !== 'UAH' || ($payment['status'] ?? '') !== 'not_paid'
             || $total <= 0 || (int) round((float) ($payment['amount'] ?? 0) * 100) !== $total) { return null; }
-        $shipping = $crm['shipping'] ?? [];
-        $history = $shipping['last_history'] ?? $shipping['lastHistory'] ?? [];
-        $ttn = trim((string) ($shipping['tracking_code'] ?? ''));
-        $received = ($history['shipping_status'] ?? '') === 'cash_recived' && $ttn !== ''
-            && trim((string) ($history['tracking_code'] ?? '')) === $ttn;
-        return $received ? $payment : null;
+        return Maruderm_NovaPay_COD_Receipt::received($crm['shipping'] ?? [], $crm['grand_total']) ? $payment : null;
     }
 
     private static function matched(): array

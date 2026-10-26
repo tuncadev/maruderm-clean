@@ -21,6 +21,14 @@ function wc_get_logger() { return new class { public function __call($m, $a) { $
 function current_user_can($c) { return true; }
 function esc_html($s) { return htmlspecialchars((string) $s); }
 function wp_json_encode($d, $f = 0) { return json_encode($d, $f); }
+function is_wp_error($r) { return false; }
+function wp_remote_retrieve_response_code($r) { return 200; }
+function wp_remote_retrieve_body($r) { return json_encode($r); }
+function wp_remote_post($url, $args) {
+    $body = json_decode($args['body'], true);
+    check($body['calledMethod'] === 'getStatusDocuments', 'Carrier access is read-only');
+    return ['success' => true, 'data' => [$GLOBALS['np_document']]];
+}
 $GLOBALS['wpdb'] = new class { public $options = 'wp_options';
     public function delete($t, $where) { unset($GLOBALS['options'][$where['option_name']]); return 1; } };
 
@@ -74,7 +82,9 @@ foreach ([9, 10] as $s) {
     check($d(crm(1, 19), eva('8-1', $s))['action'] === 'matched', 'Both canceled');
 }
 foreach ([1, 11, 12] as $s) { check($d(crm(1, 19), eva('8-1', $s))['action'] === 'review', 'CRM cancel never invents EVA reason'); }
-check($d(crm(1, 8), eva('8-1', 7))['action'] === 'review', 'Unknown EVA status fails closed');
+check($d(crm(1, 8), eva('8-1', 99))['action'] === 'review', 'Unknown EVA status fails closed');
+check($d(crm(1, 12, '', '204'), eva('8-1', 7, ['tracking_number' => '204']))['action'] === 'matched', 'EVA delivered 7 permits payment reconciliation');
+check($d(crm(1, 12, '', '204'), eva('8-1', 7, ['tracking_number' => '205']))['action'] === 'review', 'EVA delivered preserves TTN mismatch protection');
 $wrong = crm(1, 2); $wrong['source_id'] = 2;
 check(isset($d($wrong, eva())['identity_error']), 'Other sources isolated');
 
@@ -98,6 +108,7 @@ check($throws(eva('8-1', 1, ['payment' => ['method' => 'LIQPAY', 'status' => 'au
 // COD receipt through NovaPay.
 $cod = fn(string $history, string $ttn = '204', array $over = []) => array_replace_recursive(crm(1, 12, '8-1', '204'), ['shipping' => ['last_history' => ['shipping_status' => $history, 'tracking_code' => $ttn]]], $over);
 check(Maruderm_Eva_Order_Policy::codReceipt($cod('cash_recived'))['id'] === 501, 'Cash received confirms payment');
+check(Maruderm_Eva_Order_Policy::codReceipt($cod('cash_received'))['id'] === 501, 'Actual KeyCRM cash_received spelling confirms payment');
 foreach (['delivered', 'cash_on_delivery', 'transit', ''] as $h) { check(Maruderm_Eva_Order_Policy::codReceipt($cod($h)) === null, "Delivery state $h is not a receipt"); }
 check(Maruderm_Eva_Order_Policy::codReceipt($cod('cash_recived', '999')) === null, 'Receipt for another TTN ignored');
 check(Maruderm_Eva_Order_Policy::codReceipt($cod('cash_recived', '204', ['grand_total' => 700])) === null, 'Amount mismatch reviewed');
@@ -224,10 +235,11 @@ check(array_column(array_filter($f->writes, fn($w) => $w[0] === 'eva'), 2) === [
 
 // Completion waits for NovaPay's receipt, marks the COD payment paid, then closes the link.
 $f->crm[$created]['status_id'] = 12;
+$f->eva['8-2']['status'] = 7;
 $f->crm[$created]['shipping']['last_history'] = ['shipping_status' => 'delivered', 'tracking_code' => '20450000000001'];
 $s->sync($f, false);
 check(empty(get_option(Maruderm_Eva_Order_Synchronizer::LINKS)['8-2']['closed']) && $f->crm[$created]['payments'][0]['status'] === 'not_paid', 'Delivered but unpaid stays open');
-$f->crm[$created]['shipping']['last_history'] = ['shipping_status' => 'cash_recived', 'tracking_code' => '20450000000001'];
+$f->crm[$created]['shipping']['last_history'] = ['shipping_status' => 'cash_received', 'tracking_code' => '20450000000001'];
 $preview = $s->sync($f, true);
 check(in_array('would_mark_paid', array_column($preview['orders'], 'payment'), true) && $f->crm[$created]['payments'][0]['status'] === 'not_paid', 'Preview reports receipt without writing');
 $s->sync($f, false);
@@ -287,4 +299,19 @@ try { $s->sync($f, false); check(false, '429 should propagate from listing'); } 
 $GLOBALS['options'] = [];
 try { $s->sync(new Fixture(), true); check(false, 'Start date required'); } catch (RuntimeException $e) { check(true, 'Start date required'); }
 
+// EVA delivered 7 and verified payment control: update the existing payment once.
+[$f, $s] = fresh();
+$f->eva['8-control'] = eva('8-control', 7, ['tracking_number' => '20451568750712']);
+$f->crm[40] = crm(40, 12, '8-control', '20451568750712');
+$f->crm[40]['shipping'] += ['delivery_service_id' => 1, 'last_history' => ['shipping_status' => 'delivered', 'tracking_code' => '20451568750712']];
+$GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::LINKS] = ['8-control' => ['crm' => 40, 'closed' => false]];
+$GLOBALS['options']['wcus_nova_post_api_key'] = 'fixture';
+$GLOBALS['np_document'] = ['Number' => '20451568750712', 'StatusCode' => '9', 'AfterpaymentOnGoodsCost' => 615];
+$report = $s->sync($f, true);
+check(in_array('would_mark_paid', array_column($report['orders'], 'payment'), true) && $f->writes === [], 'Payment control preview makes no writes');
+$s->sync($f, false);
+check($f->crm[40]['payments'][0]['status'] === 'paid' && $f->crm[40]['status_id'] === 12, 'EVA 7 control payment paid with completed stage preserved');
+check(count($f->writes) === 1 && $f->writes[0][2] === '/order/40/payment/540', 'Only existing payment updated, no order, TTN or fiscal operation');
+$s->sync($f, false);
+check(count($f->writes) === 1, 'Payment-control retry is idempotent');
 echo "EVA order sync: {$checks} checks passed\n";

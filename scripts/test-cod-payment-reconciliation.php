@@ -3,12 +3,15 @@
 define('ABSPATH', __DIR__);
 $calls = []; $failWrite = false; $failReadback = false; $beforeFresh = null; $reads = 0;
 function add_action(...$args) {}
-function get_option($key, $default = []) { return ['api_key' => 'fixture', 'cod' => 6]; }
+function get_option($key, $default = []) { return $key === 'wcus_nova_post_api_key' ? ($GLOBALS['np_key'] ?? '') : ['api_key' => 'fixture', 'cod' => 6]; }
 function wc_get_order($id) { return $GLOBALS['order']; }
 function wp_json_encode($value) { return json_encode($value); }
 function is_wp_error($value) { return false; }
 function wp_remote_retrieve_response_code($r) { return $r['code']; }
 function wp_remote_retrieve_body($r) { return json_encode($r['data']); }
+function wp_remote_post($url, $args) {
+    return ['code' => 200, 'data' => ['success' => true, 'data' => [$GLOBALS['np_document']]]];
+}
 function wp_remote_request($url, $args) {
     $GLOBALS['calls'][] = [$args['method'], $url, json_decode($args['body'] ?? '{}', true)];
     if ($args['method'] === 'PUT') {
@@ -61,9 +64,12 @@ function reconcile($owner = false, $preview = false) {
 function resetFixture() {
     $GLOBALS['order'] = new WC_Order(); $GLOBALS['remote'] = fixture(); $GLOBALS['calls'] = [];
     $GLOBALS['reads'] = 0; $GLOBALS['failWrite'] = false; $GLOBALS['failReadback'] = false; $GLOBALS['beforeFresh'] = null;
+    $GLOBALS['np_key'] = '';
 }
 $r = fixture();
 check(decision($r) === null, 'Delivery is not confirmed payment');
+$r['shipping']['last_history']['shipping_status'] = 'cash_received';
+check(decision($r)['id'] === 24, 'Actual KeyCRM cash_received spelling confirms payment');
 $r = fixture(); $r['shipping']['last_history']['shipping_status'] = 'cash_recived';
 $r['payments'][] = ['id' => 99, 'payment_method_id' => 2, 'amount' => '630.00', 'source_currency' => 'UAH', 'status' => 'canceled', 'is_expense' => false];
 check((int) (decision($r)['id'] ?? 0) === (int) $r['payments'][0]['id'], 'Cancelled replaced payment is ignored');
@@ -115,4 +121,13 @@ check(reconcile(true) === 'review' && $order->date === null, 'Concurrent Woo ref
 resetFixture(); Maruderm_KeyCRM_Order_Status_Sync::$locks[6620] = 'other';
 check(reconcile(true) === 'busy' && $calls === [], 'Existing lock respected');
 unset(Maruderm_KeyCRM_Order_Status_Sync::$locks[6620]);
+resetFixture(); $np_key = 'fixture';
+$remote['shipping']['delivery_service_id'] = 1;
+$np_document = ['Number' => $remote['shipping']['tracking_code'], 'StatusCode' => '9', 'AfterpaymentOnGoodsCost' => 630];
+check(reconcile(false, true) === 'confirmed' && $order->saves === 0, 'Verified payment-control preview never writes');
+check(reconcile() === 'updated' && $remote['payments'][0]['status'] === 'paid', 'Delivered payment control reconciles website payment');
+check($order->status === 'keycrm-12', 'Control payment preserves completed fulfillment');
+resetFixture(); $np_key = 'fixture'; $remote['shipping']['delivery_service_id'] = 1;
+$beforeFresh = function () { $GLOBALS['np_document']['AfterpaymentOnGoodsCost'] = 0; };
+check(reconcile() === 'review' && $order->date === null && ! array_filter($calls, fn($c) => $c[0] === 'PUT'), 'Payment-control evidence is rechecked before writing');
 echo "PASS: $checks COD payment reconciliation checks\n";

@@ -16,7 +16,8 @@ source **9** ("Eva"). Products, prices and stock reach EVA only through the XML 
 - Payment method arrives lowercase (`cash_on_delivery`). Order IDs are strings such as `8-083089592`.
 
 Statuses settable through the API: 1 New, 11 Confirmed by seller, 12 Confirmed by buyer (requires
-`tracking_number`), 9 Cancelled by buyer, 10 Cancelled by seller (both require `reason_id`). Allowed: 1→9/10/11,
+`tracking_number`), 9 Cancelled by buyer, 10 Cancelled by seller (both require `reason_id`). EVA also returns
+7 for received/completed deliveries; this read-only lifecycle stage permits payment reconciliation and is never pushed to EVA. Allowed: 1→9/10/11,
 11→12/9/10, 12→9/10. EVA sets 5 Shipped itself from TTN tracking. Seller deadlines: confirm within 24 h,
 buyer confirmation within 48 h, ship within 72 h; missed deadlines auto-cancel with commission.
 
@@ -33,7 +34,7 @@ buyer confirmation within 48 h, ship within 72 h; missed deadlines auto-cancel w
 | EVA 9/10 while KeyCRM is 1/2/4/20, or 8/9 with a TTN not yet handed over (`shipping_status` invoice) | KeyCRM → 19; KeyCRM automation prompts deleting the TTN |
 | EVA 9/10 after handover/dispatch, KeyCRM 19 while EVA is active, TTN mismatch, unknown EVA code | Manual review |
 | EVA 1 for 20 h or more | Review warning (24 h deadline) |
-| Carrier `cash_recived` for the current TTN, single unpaid full COD payment | KeyCRM payment → paid; stage unchanged |
+| Carrier `cash_received` (legacy `cash_recived`), or delivered TTN with verified payment control equal to the single full unpaid COD payment | Existing KeyCRM payment → paid; stage unchanged |
 
 - KeyCRM 19 carries no EVA cancellation reason; cancel on EVA manually with the correct reason.
 - Delivery stages 10/12/19 in KeyCRM come from the existing carrier synchronizer and KeyCRM delivery rules.
@@ -47,7 +48,21 @@ paste it into the EVA cabinet themselves. The synchronizer then only imports ord
 warns about the 24 h deadline and records COD receipts in KeyCRM.
 
 TTNs are created, and deleted on cancellation, only inside KeyCRM by its automations (owner decision 2026-10-20);
-this plugin never calls the Nova Poshta API.
+this plugin never creates or deletes shipments through the Nova Poshta API.
+
+Payment confirmation additionally reads Nova Poshta `TrackingDocument/getStatusDocuments` using the existing
+`wcus_nova_post_api_key` option. For payment control, KeyCRM's final delivery state is `delivered`, without a later
+cash-received event. The shared `Maruderm_NovaPay_COD_Receipt` helper verifies the exact TTN, carrier code 9 and
+positive `AfterpaymentOnGoodsCost` equal to the order total, again before the payment write. Ordinary delivered COD,
+other carriers, mismatched amounts, stale history and unavailable evidence never imply payment. This is a tracking
+read, not shipment creation. No fiscal endpoint or fiscalization action is called.
+
+Reference: https://help.keycrm.app/uk/process-automation-api-and-more/examples-of-creating-triggers-for-automation
+
+Operational lesson (2026-10-26): inspect current KeyCRM fiscal triggers before payment repairs; the September
+no-register audit is historical. The live COD fiscal trigger listens to order completion, while Kasta/Rozetka
+fiscal triggers listen to payment changes. Verify their source filters. In automation rows the first unlabeled
+button copies the trigger; the pencil edits it. An accidentally created disabled copy was disclosed for owner cleanup.
 
 ## Operation
 
@@ -65,4 +80,5 @@ Read-only preview (no writes, nothing persisted except the EVA token cache):
 wp eva-orders preview
 ```
 
-Validation: `php scripts/test-eva-order-sync.php` (offline), plus `php scripts/test-rozetka-status-sync.php`.
+Validation: `php scripts/test-eva-order-sync.php` and `php scripts/test-novapay-cod-receipt.php` (offline),
+plus `php scripts/test-rozetka-status-sync.php`.
