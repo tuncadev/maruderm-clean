@@ -114,7 +114,10 @@ final class Maruderm_Rozetka_Shipments
         if ($this->existing($client, $uuid) !== '') { throw new RuntimeException('Відправлення вже створене'); }
         // Persist BEFORE the non-idempotent POST. On any ambiguous result, only GET recovery may run.
         $state['attempts'][$uuid] = ['at' => gmdate('c'), 'keycrm_id' => $id, 'params' => $payload['params']];
-        update_option(self::STATE, $state, false);
+        if (! update_option(self::STATE, $state, false)
+            || (get_option(self::STATE, [])['attempts'][$uuid] ?? null) !== $state['attempts'][$uuid]) {
+            throw new RuntimeException('Не вдалося зберегти захист від повторного створення');
+        }
         $created = $client->delivery('POST', '/delivery-rozetka/create-order-ttn', $payload);
         $ttn = trim((string) ($created['ttn'] ?? ''));
         if ((string) ($created['order_id'] ?? '') !== $uuid || $ttn === '' || $this->existing($client, $uuid) !== $ttn) {

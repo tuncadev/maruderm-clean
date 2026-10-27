@@ -5,9 +5,9 @@ require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-keycrm-box-tagger/cla
 require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-keycrm-box-tagger/class-box-tagger.php';
 require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-rozetka-shipments/class-policy.php';
 require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-rozetka-shipments/class-synchronizer.php';
-$options = []; $checks = 0;
+$options = []; $checks = 0; $optionFail = false;
 function get_option($key, $default = false) { global $options; return $options[$key] ?? $default; }
-function update_option($key, $value, $autoload = false) { global $options; $options[$key] = $value; }
+function update_option($key, $value, $autoload = false) { global $options, $optionFail; if ($optionFail) { return false; } $options[$key] = $value; return true; }
 function check($ok, $name) { global $checks; ++$checks; if (! $ok) { throw new RuntimeException($name); } }
 function blocked(callable $fn, string $name) { try { $fn(); } catch (RuntimeException $e) { check(true, $name); return; } throw new RuntimeException('Not blocked: ' . $name); }
 function fixture(): array {
@@ -122,6 +122,9 @@ $c = new ShipmentFixture(); $options = []; $c->rz['ttn'] = 'RMP-existing'; $c->r
 check($sync->sync($c, false)['orders'][0]['action'] === 'linked' && ! $c->created, 'Existing marketplace shipment adopted without create');
 $c = new ShipmentFixture(); $options = []; $c->o['shipping']['tracking_code'] = 'manual';
 check($sync->sync($c, false)['orders'][0]['action'] === 'review' && ! $c->created, 'Never overwrite manual tracking');
+$c = new ShipmentFixture(); $options = []; $optionFail = true;
+check($sync->sync($c, false)['orders'][0]['action'] === 'review' && ! $c->created, 'A failed durable attempt write prevents carrier creation');
+$optionFail = false;
 
 // The shared HTTP client must not replay shipment POSTs, even on a failed envelope or expired auth.
 putenv('ROZETKA_API_BASE_URL=https://api-seller.rozetka.com.ua');
