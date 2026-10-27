@@ -1,0 +1,143 @@
+<?php
+/** Offline shipment safety regressions; no credentials, WordPress boot or live carrier calls. */
+define('ABSPATH', '/nonexistent-rozetka-fixture/');
+require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-keycrm-box-tagger/class-box-policy.php';
+require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-keycrm-box-tagger/class-box-tagger.php';
+require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-rozetka-shipments/class-policy.php';
+require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-rozetka-shipments/class-synchronizer.php';
+$options = []; $checks = 0;
+function get_option($key, $default = false) { global $options; return $options[$key] ?? $default; }
+function update_option($key, $value, $autoload = false) { global $options; $options[$key] = $value; }
+function check($ok, $name) { global $checks; ++$checks; if (! $ok) { throw new RuntimeException($name); } }
+function blocked(callable $fn, string $name) { try { $fn(); } catch (RuntimeException $e) { check(true, $name); return; } throw new RuntimeException('Not blocked: ' . $name); }
+function fixture(): array {
+    return ['id' => 41, 'source_id' => 7, 'source_uuid' => '909923847', 'status_id' => 1,
+        'created_at' => gmdate('c', time() - 3600), 'grand_total' => 1050, 'payment_status' => 'paid', 'tags' => [],
+        'shipping' => ['delivery_service_id' => 4, 'tracking_code' => null],
+        'payments' => [['id' => 186, 'amount' => 1050, 'status' => 'paid', 'actual_currency' => 'UAH', 'payment_method_id' => 11]],
+        'products' => [
+            ['sku' => 'A', 'quantity' => 1, 'offer' => ['sku' => 'A', 'weight' => 0.23, 'length' => 5, 'width' => 5, 'height' => 17.8]],
+            ['sku' => 'B', 'quantity' => 1, 'offer' => ['sku' => 'B', 'weight' => 0.23, 'length' => 5.5, 'width' => 5.5, 'height' => 14.5]],
+        ]];
+}
+function market(): array { return ['id' => 909923847, 'status' => 2, 'changed' => 'stable', 'ttn' => '', 'cost_with_discount' => 1050,
+    'payment_type' => 'cash', 'payment_status' => 'Оплачено', 'total_quantity' => 2, 'delivery' => ['delivery_service_id' => 1],
+    'purchases' => [['quantity' => 1, 'item' => ['article' => 'A']], ['quantity' => 1, 'item' => ['article' => 'B']]]]; }
+function settings(): array { return ['sender' => ['type' => 'natural', 'city' => 'city', 'department' => 'branch', 'address' => 'address', 'name' => 'sender', 'phones' => ['phone'], 'carrier' => 1]]; }
+function recipient(): array { return ['amount' => 1050, 'deliveryType' => 'W2W', 'departmentId' => 'branch', 'isReturnMoneyAllowed' => true]; }
+$policy = Maruderm_Rozetka_Shipment_Policy::class;
+$p = $policy::payload(fixture(), market(), settings(), recipient());
+check($p['params'] === ['weight' => 0.46, 'length' => 25, 'width' => 17, 'height' => 9], 'Kilograms preserved and big box selected for long item');
+check($p['has_paid'] && $p['cost'] === 0, 'Paid Apple Pay never creates COD');
+check($p['payer'] === 'sender' && $p['carrier'] === 1 && $p['places'] === 1, 'Documented Marketplace contract');
+$o = fixture(); $o['payment_status'] = 'not_paid'; $o['payments'][0]['status'] = 'not_paid'; $o['payments'][0]['payment_method_id'] = 13;
+$rz = market(); $rz['payment_status'] = 'Не оплачено';
+check($policy::payload($o, $rz, settings(), recipient())['cost'] === 1050, 'Explicit unpaid COD amount');
+$rz['payment_status'] = null;
+check($policy::payload($o, $rz, settings(), recipient())['cost'] === 1050, 'Observed cash-on-receipt null online payment status');
+$rz['payment_type'] = 'card';
+blocked(fn() => $policy::payload($o, $rz, settings(), recipient()), 'Unknown/unpaid card is not COD');
+$rz = market(); $rz['purchases'][0]['item']['article'] = 'other';
+blocked(fn() => $policy::payload(fixture(), $rz, settings(), recipient()), 'Same total/quantity but wrong SKU rejected');
+blocked(fn() => $policy::payload($o, market(), settings(), recipient()), 'Marketplace already paid prevents double collection');
+foreach (['source', 'identity', 'total', 'split', 'currency', 'weight', 'dims', 'oversize', 'quantity', 'small_tag', 'tag_conflict'] as $mode) {
+    $o = fixture();
+    if ($mode === 'source') { $o['source_id'] = 2; }
+    if ($mode === 'identity') { $o['source_uuid'] = '99'; }
+    if ($mode === 'total') { $o['grand_total'] = 1049; }
+    if ($mode === 'split') { $o['payments'][] = $o['payments'][0]; }
+    if ($mode === 'currency') { $o['payments'][0]['actual_currency'] = 'USD'; }
+    if ($mode === 'weight') { $o['products'][0]['offer']['weight'] = 0; }
+    if ($mode === 'dims') { $o['products'][0]['offer']['height'] = 0; }
+    if ($mode === 'oversize') { $o['products'][0]['offer']['height'] = 50; }
+    if ($mode === 'quantity') { $o['products'][0]['quantity'] = 1.5; }
+    if ($mode === 'small_tag') { $o['tags'] = [['id' => 5]]; }
+    if ($mode === 'tag_conflict') { $o['tags'] = [['id' => 5], ['id' => 6]]; }
+    blocked(fn() => $policy::payload($o, market(), settings(), recipient()), $mode);
+}
+foreach (['max_weight' => 0.4, 'max_physical_weight' => 0.4, 'max_length' => 24, 'max_cost' => 1000, 'max_volume_weight' => 0.5] as $key => $v) {
+    $r = recipient(); $r['departmentRestrictions'][$key] = $v;
+    blocked(fn() => $policy::payload(fixture(), market(), settings(), $r), 'Carrier limit ' . $key);
+}
+foreach ([2, 3, 8, 9] as $source) { $o = fixture(); $o['source_id'] = $source; check(! $policy::eligible($o, time()), 'Other sources untouched'); }
+foreach ([10, 12, 19] as $stage) { $o = fixture(); $o['status_id'] = $stage; check(! $policy::eligible($o, time()), 'Later/terminal stage untouched'); }
+foreach ([3, 7] as $tag) { $o = fixture(); $o['tags'] = [['id' => $tag]]; check(! $policy::eligible($o, time()), 'Manager opt-out/manual tag'); }
+$o = fixture(); $o['created_at'] = gmdate('c'); check(! $policy::eligible($o, time()), 'Ten-minute delay');
+
+final class ShipmentFixture {
+    public array $o; public array $rz; public array $created = []; public array $writes = [];
+    public string $mode = ''; public int $reads = 0; public int $marketReads = 0;
+    public function __construct() { $this->o = fixture(); $this->rz = market(); }
+    public function crm($method, $path, $body = null): array {
+        if (str_contains($path, 'filter[')) { return ['data' => [$this->o], 'last_page' => 1]; }
+        if ($method === 'PUT') {
+            check(array_keys($body) === ['shipping'], 'Link never changes money, stage, products or stock');
+            $this->writes[] = $body;
+            if ($this->mode === 'link_failure') { throw new RuntimeException('network'); }
+            $this->o['shipping'] = $body['shipping'];
+            return $this->o;
+        }
+        ++$this->reads;
+        if ($this->mode === 'cancel') { $this->o['status_id'] = 19; }
+        if ($this->mode === 'changed') { $this->o['products'][0]['offer']['weight'] = 0.4; }
+        return $this->o;
+    }
+    public function order($id, $expanded = false): array {
+        ++$this->marketReads;
+        if ($this->mode === 'market_cancel' && $this->marketReads > 1) { $this->rz['status'] = 45; }
+        return $this->rz;
+    }
+    public function delivery($method, $path, $body = null): array {
+        if ($method === 'POST') {
+            $this->created[] = $body;
+            if ($this->mode !== 'lost_before_create') { $this->rz['ttn'] = 'RMP-test'; $this->rz['status'] = 80; }
+            if (in_array($this->mode, ['lost_after_create', 'lost_before_create'])) { throw new RuntimeException('timeout'); }
+            return ['order_id' => 909923847, 'ttn' => 'RMP-test'];
+        }
+        if ($path === '/delivery-rozetka/settings') { return settings(); }
+        if (str_contains($path, 'get-user-info')) { return recipient(); }
+        return ['models' => $this->rz['ttn'] ? [['order_id' => 909923847, 'ttn' => $this->rz['ttn']]] : [], '_meta' => ['totalCount' => $this->rz['ttn'] ? 1 : 0]];
+    }
+}
+$sync = new Maruderm_Rozetka_Shipments();
+$c = new ShipmentFixture(); $options = [];
+check($sync->sync($c)['orders'][0]['action'] === 'would_create', 'Read-only preview');
+check(! $c->created && ! $c->writes && ! $options, 'Preview does not persist attempts or write');
+check($sync->sync($c, false)['orders'][0]['action'] === 'created', 'Create, marketplace verify, link and CRM verify');
+check(count($c->created) === 1 && count($c->writes) === 1, 'Exactly one create and link');
+check($sync->sync($c, false)['orders'][0]['action'] === 'matched' && count($c->created) === 1, 'Replay is idempotent');
+foreach (['cancel', 'changed', 'market_cancel'] as $mode) {
+    $c = new ShipmentFixture(); $c->mode = $mode; $options = [];
+    check($sync->sync($c, false)['orders'][0]['action'] === 'review' && ! $c->created, 'Concurrent change ' . $mode);
+}
+foreach (['lost_before_create', 'lost_after_create', 'link_failure'] as $mode) {
+    $c = new ShipmentFixture(); $c->mode = $mode; $options = [];
+    check($sync->sync($c, false)['orders'][0]['action'] === 'review', 'Failure recorded ' . $mode);
+    $c->mode = '';
+    $r = $sync->sync($c, false);
+    check(count($c->created) === 1, 'Never repeat uncertain create ' . $mode);
+    check($r['orders'][0]['action'] === ($mode === 'lost_before_create' ? 'review' : 'linked'), 'GET recovery ' . $mode);
+}
+$c = new ShipmentFixture(); $options = []; $c->rz['ttn'] = 'RMP-existing'; $c->rz['status'] = 80;
+check($sync->sync($c, false)['orders'][0]['action'] === 'linked' && ! $c->created, 'Existing marketplace shipment adopted without create');
+$c = new ShipmentFixture(); $options = []; $c->o['shipping']['tracking_code'] = 'manual';
+check($sync->sync($c, false)['orders'][0]['action'] === 'review' && ! $c->created, 'Never overwrite manual tracking');
+
+// The shared HTTP client must not replay shipment POSTs, even on a failed envelope or expired auth.
+putenv('ROZETKA_API_BASE_URL=https://api-seller.rozetka.com.ua');
+require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-rozetka-status-sync/class-client.php';
+$httpCalls = []; $httpCode = 503;
+function get_transient($key) { return $key === 'maruderm_rozetka_status_token' ? 'fixture' : false; }
+function wp_remote_request($url, $args) { global $httpCalls, $httpCode; $httpCalls[] = $args['method']; return ['code' => $httpCode, 'body' => '{"success":false}']; }
+function is_wp_error($r) { return false; }
+function wp_remote_retrieve_response_code($r) { return $r['code']; }
+function wp_remote_retrieve_body($r) { return $r['body']; }
+function wp_json_encode($r) { return json_encode($r); }
+foreach ([503, 401, 200] as $httpCode) {
+    $httpCalls = [];
+    blocked(fn() => (new Maruderm_Rozetka_Status_Client())->delivery('POST', '/delivery-rozetka/create-order-ttn', []), 'POST failure ' . $httpCode);
+    check(count($httpCalls) === 1, 'POST never retried on ' . $httpCode);
+}
+$httpCalls = [];
+try { (new Maruderm_Rozetka_Status_Client())->delivery('DELETE', '/delivery-rozetka/settings'); } catch (InvalidArgumentException $e) { check(! $httpCalls, 'Other marketplace writes refused'); }
+echo "PASS: $checks Rozetka shipment safety checks\n";

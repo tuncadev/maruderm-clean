@@ -1,5 +1,5 @@
 <?php
-/** Server-side credentials, bounded transport, no marketplace order writes. */
+/** Server-side credentials and bounded transport. Shipment creation authorized 2026-10-27. */
 final class Maruderm_Rozetka_Status_Client
 {
     private float $last_request = 0;
@@ -32,21 +32,36 @@ final class Maruderm_Rozetka_Status_Client
         return $this->request($method, 'https://openapi.keycrm.app/v1' . $path, $token, $body);
     }
 
-    public function order(string $id): array
+    public function order(string $id, bool $shipment = false): array
     {
         if (! ctype_digit($id)) { throw new RuntimeException('Некоректний номер замовлення Rozetka'); }
+        return $this->marketplace('GET', '/orders/' . $id . ($shipment ? '?expand=delivery,payment_type,payment_status,status_payment,purchases,item_details' : ''));
+    }
+
+    /** Only the documented Marketplace shipment routes; never arbitrary marketplace writes. */
+    public function delivery(string $method, string $path, ?array $body = null): array
+    {
+        $read = $method === 'GET' && preg_match('~^/delivery-rozetka/(settings|get-user-info/\d+|ttn-list\?order_id=\d+)$~D', $path);
+        if (! $read && ! ($method === 'POST' && $path === '/delivery-rozetka/create-order-ttn')) {
+            throw new InvalidArgumentException('Недозволена операція доставки Rozetka');
+        }
+        return $this->marketplace($method, $path, $body);
+    }
+
+    private function marketplace(string $method, string $path, ?array $body = null): array
+    {
         $token = (string) get_transient('maruderm_rozetka_status_token');
         if ($token === '') { $token = $this->value('ROZETKA_API_ACCESS_TOKEN'); }
         if ($token === '') { $token = $this->login(); }
         try {
-            $response = $this->request('GET', $this->base() . '/orders/' . $id, $token);
+            $response = $this->request($method, $this->base() . $path, $token, $body);
         } catch (RuntimeException $e) {
-            if ($e->getCode() !== 401) { throw $e; }
+            if ($method !== 'GET' || $e->getCode() !== 401) { throw $e; }
             $response = ['success' => false];
         }
         // Rozetka may return an expired-session error in an HTTP 200 envelope.
-        if (($response['success'] ?? false) !== true) {
-            $response = $this->request('GET', $this->base() . '/orders/' . $id, $this->login());
+        if ($method === 'GET' && ($response['success'] ?? false) !== true) {
+            $response = $this->request('GET', $this->base() . $path, $this->login());
         }
         if (($response['success'] ?? false) !== true || ! is_array($response['content'] ?? null)) {
             throw new RuntimeException('Некоректна відповідь Rozetka');

@@ -1,8 +1,13 @@
 # KeyCRM TTN automation and box choice
 
-Owner decisions 2026-10-20/21. All TTN work happens inside KeyCRM automations
+Owner decisions 2026-10-20/21. Nova Poshta TTN work happens inside KeyCRM automations
 (`hzlglobal2026.keycrm.app` → Налаштування → Додатково → Автоматизація); WordPress only chooses the box.
 No code here calls the Nova Poshta API. KeyCRM cannot edit a TTN: changes are delete + create.
+
+Owner exception **2026-10-27**: a separate Rozetka Marketplace shipment automation is authorized because
+KeyCRM's native automatic-TTN action supports Nova Poshta branches only. See
+[Rozetka shipment automation](rozetka-shipment-automation.md). Do not substitute the independent Rozetka Delivery
+provider for the source-linked Marketplace integration. Existing Nova Poshta automations remain unchanged.
 
 ## Box choice (WordPress → KeyCRM tag)
 
@@ -18,8 +23,10 @@ those from sources 2/3/7/8/9 in stages 1/2/4/20 with Nova Poshta delivery, no TT
 
 Rule: small for at most 2 units that all fit it; big for 3+ units or any item too long for the small box; manual
 when the units overfill the big box (sum of quantity / per-product grid capacity > 1). Product sizes come from the
-KeyCRM offer (product box sizes). Missing sizes → big, flagged in the admin notice. Templates have no weight, so
-the TTN weight stays the sum of product weights. A manager may change the box tag within the 10-minute delay.
+KeyCRM offer (product box sizes). Missing sizes → big, flagged in the admin notice. The original templates had no
+weight; on 2026-10-27 the live template weights were 0.8/1.8, with the UI displaying a misleading gram label.
+Do not multiply stored weights by 1000 based on that label: existing carrier documents use kilograms.
+A manager may change the box tag within the 10-minute delay.
 
 Read-only preview: `wp keycrm-box preview`. Tests: `php scripts/test-keycrm-box-tagger.php`.
 

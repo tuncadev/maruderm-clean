@@ -46,6 +46,7 @@
 scripts/*
 !scripts/migrate-sunscreen-category-slugs.php
 !scripts/import-russian-product-translations.php
+!scripts/test-rozetka-shipments.php
 !scripts/import-russian-product-categories.php
 !scripts/import-russian-product-attributes.php
 !scripts/generate-russian-product-translations.mjs
@@ -54,6 +55,9 @@ scripts/*
 scripts/kasta/__pycache__/
 !products/
 products/*
+!docs/
+docs/*
+!docs/rozetka-shipment-automation.md
 !products/prom-product-translations-ru.json
 !products/prom-group-translations.json
 !products/generated-product-translations-ru-missing.json
