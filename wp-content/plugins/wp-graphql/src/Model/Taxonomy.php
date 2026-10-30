@@ -2,8 +2,6 @@
 
 namespace WPGraphQL\Model;
 
-use GraphQLRelay\Relay;
-
 /**
  * Class Taxonomy - Models data for taxonomies
  *
@@ -36,6 +34,14 @@ use GraphQLRelay\Relay;
  * @extends \WPGraphQL\Model\Model<\WP_Taxonomy>
  */
 class Taxonomy extends Model {
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @var string
+	 */
+	protected static $global_id_type = 'taxonomy';
+
 	/**
 	 * Taxonomy constructor.
 	 *
@@ -66,12 +72,19 @@ class Taxonomy extends Model {
 
 	/**
 	 * {@inheritDoc}
+	 *
+	 * A taxonomy is never private. It is in the schema only because it was
+	 * registered with `show_in_graphql`, and the terms it describes are served to
+	 * everyone already, since the Term model has no privacy rule of its own.
+	 * Hiding the taxonomy while serving its terms described nothing and protected
+	 * nothing.
+	 *
+	 * Field-level restriction still applies through the capability passed to the
+	 * parent constructor: a viewer without `edit_terms` gets this model's allowed
+	 * fields and null for the rest, exactly as they already did for a taxonomy
+	 * registered `public => true`.
 	 */
 	protected function is_private() {
-		if ( false === $this->data->public && ( ! isset( $this->data->cap->edit_terms ) || ! current_user_can( $this->data->cap->edit_terms ) ) ) {
-			return true;
-		}
-
 		return false;
 	}
 
@@ -94,7 +107,7 @@ class Taxonomy extends Model {
 					return true === $this->data->hierarchical;
 				},
 				'id'                  => function () {
-					return ! empty( $this->name ) ? Relay::toGlobalId( 'taxonomy', $this->name ) : null;
+					return ! empty( $this->name ) ? self::to_global_id( $this->name ) : null;
 				},
 				'label'               => function () {
 					return ! empty( $this->data->label ) ? $this->data->label : null;
@@ -106,8 +119,10 @@ class Taxonomy extends Model {
 					return ! empty( $this->data->object_type ) ? $this->data->object_type : null;
 				},
 				'public'              => function () {
-					// @todo this is a bug
-					return ! empty( $this->data->public ) ? (bool) $this->data->public : true;
+					return (bool) $this->data->public;
+				},
+				'publiclyQueryable'   => function () {
+					return (bool) $this->data->publicly_queryable;
 				},
 				'restBase'            => function () {
 					return ! empty( $this->data->rest_base ) ? $this->data->rest_base : null;

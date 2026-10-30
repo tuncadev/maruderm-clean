@@ -2,6 +2,7 @@
 
 namespace kirillbdev\WCUkrShipping\Modules\Frontend;
 
+use kirillbdev\WCUkrShipping\Helpers\SmartyParcelHelper;
 use kirillbdev\WCUkrShipping\Helpers\WCUSHelper;
 use kirillbdev\WCUkrShipping\Services\TranslateService;
 use kirillbdev\WCUkrShipping\Traits\StateInitiatorTrait;
@@ -88,6 +89,8 @@ class AssetsLoader implements ModuleInterface
                 'address_shipping_enable' => (int)wc_ukr_shipping_get_option('wc_ukr_shipping_address_shipping'),
                 'useOnlineDirectory' => (int)wc_ukr_shipping_get_option('wcus_np_use_online_directory') === 1,
                 'combinePoshtomats' => (int)wc_ukr_shipping_get_option('wcus_combine_poshtomats') === 1,
+                'locatorEnabled' => SmartyParcelHelper::isConnected(),
+                'googleMapsApiKey' => (string)wc_ukr_shipping_get_option('wcus_google_maps_api_key'),
             ]
         ];
 
@@ -95,7 +98,7 @@ class AssetsLoader implements ModuleInterface
         $globals['ukrposhta']['defaultCities'] = WCUSHelper::getUkrposhtaDefaultCities();
         $globals['rozetkaDelivery']['defaultCities'] = WCUSHelper::getRozetkaDefaultCities();
         $globals['i18n'] = [
-            'fields_title' => __('Select shipping address', 'wc-ukr-shipping'),
+            'fields_title' => __('Select service point', 'wc-ukr-shipping'),
             'shipping_type_warehouse' => __('To warehouse', 'wc-ukr-shipping'),
             'shipping_type_doors' => __('By courier', 'wc-ukr-shipping'),
             'shipping_type_poshtomat' => __('To poshtomat', 'wc-ukr-shipping'),
@@ -103,7 +106,7 @@ class AssetsLoader implements ModuleInterface
             'ui' => [
                 'city_placeholder' => __('Select locality', 'wc-ukr-shipping'),
                 'warehouse_placeholder' => __('Select warehouse', 'wc-ukr-shipping'),
-                'pudo_placeholder' => __('Select Service Point', 'wc-ukr-shipping'),
+                'pudo_placeholder' => __('Select service point', 'wc-ukr-shipping'),
                 'poshtomat_placeholder' => __('Select poshtomat', 'wc-ukr-shipping'),
                 'warehouse_poshtomat_placeholder' => __('Select warehouse or poshtomat', 'wc-ukr-shipping'),
                 'custom_address_placeholder' => __('Enter address', 'wc-ukr-shipping'),
@@ -118,6 +121,14 @@ class AssetsLoader implements ModuleInterface
                 'house_placeholder' => __('Enter house', 'wc-ukr-shipping'),
                 'flat_placeholder' => __('Enter flat number', 'wc-ukr-shipping'),
                 'text_internal_error' => __('Something went wrong', 'wc-ukr-shipping'),
+                'map_open' => __('Select on map', 'wc-ukr-shipping'),
+                'map_title' => __('Select pickup point on map', 'wc-ukr-shipping'),
+                'map_search' => __('Search location', 'wc-ukr-shipping'),
+                'map_close' => __('Close', 'wc-ukr-shipping'),
+                'map_zoom_in' => __('Zoom in the map to load pickup points', 'wc-ukr-shipping'),
+                'map_nothing_found' => __('No pickup points in this area', 'wc-ukr-shipping'),
+                'map_select_point' => __('Select', 'wc-ukr-shipping'),
+                'map_load_error' => __('Unable to load the map', 'wc-ukr-shipping'),
             ]
         ];
 
@@ -152,16 +163,7 @@ class AssetsLoader implements ModuleInterface
 
     private function collectShippingMethods(array $globals): array
     {
-        $ownShippingMethods = [
-            WC_UKR_SHIPPING_NP_SHIPPING_NAME,
-            WCUS_SHIPPING_METHOD_UKRPOSHTA,
-            WCUS_SHIPPING_METHOD_NOVA_POST,
-            WCUS_SHIPPING_METHOD_ROZETKA,
-            WCUS_SHIPPING_METHOD_MEEST,
-            WCUS_SHIPPING_METHOD_MEEST_ADDRESS,
-            WCUS_SHIPPING_METHOD_POST_NORD,
-            WCUS_SHIPPING_METHOD_POST_NORD_ADDRESS,
-        ];
+        $ownShippingMethods = WCUSHelper::getPluginShippingMethodIds();
 
         // Get active shipping methods for zones
         $zones = \WC_Shipping_Zones::get_zones();

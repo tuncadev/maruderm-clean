@@ -16,6 +16,9 @@ use kirillbdev\WCUkrShipping\Component\Carriers\NovaPost\Order\CheckoutOrderHand
 use kirillbdev\WCUkrShipping\Component\Carriers\NovaPost\Order\CheckoutOrderShippingHandler as NovaPostCheckoutOrderShippingHandler;
 use kirillbdev\WCUkrShipping\Component\Carriers\Meest\Order\CheckoutOrderHandler as MeestCheckoutOrderHandler;
 use kirillbdev\WCUkrShipping\Component\Carriers\PostNord\Order\CheckoutOrderHandler as PostNordCheckoutOrderHandler;
+use kirillbdev\WCUkrShipping\Component\Carriers\InPost\Order\CheckoutOrderHandler as InPostCheckoutOrderHandler;
+use kirillbdev\WCUkrShipping\Component\Carriers\GLS\Order\CheckoutOrderHandler as GLSCheckoutOrderHandler;
+use kirillbdev\WCUkrShipping\Component\Carriers\DhlExpress\Order\CheckoutOrderShippingHandler as DhlExpressCheckoutOrderShippingHandler;
 
 if ( ! defined('ABSPATH')) {
     exit;
@@ -96,6 +99,10 @@ class OrderCreator implements ModuleInterface
                 return new MeestCheckoutOrderHandler();
             case $order->has_shipping_method(WCUS_SHIPPING_METHOD_POST_NORD):
                 return new PostNordCheckoutOrderHandler();
+            case $order->has_shipping_method(WCUS_SHIPPING_METHOD_INPOST):
+                return new InPostCheckoutOrderHandler();
+            case $order->has_shipping_method(WCUS_SHIPPING_METHOD_GLS):
+                return new GLSCheckoutOrderHandler();
             default:
                 return null;
         }
@@ -113,6 +120,8 @@ class OrderCreator implements ModuleInterface
                 return new RozetkaCheckoutOrderShippingHandler($fieldGroup);
             case WCUS_SHIPPING_METHOD_NOVA_POST:
                 return new NovaPostCheckoutOrderShippingHandler($fieldGroup);
+            case WCUS_SHIPPING_METHOD_DHL_EXPRESS_ADDRESS:
+                return new DhlExpressCheckoutOrderShippingHandler();
         }
 
         return null;

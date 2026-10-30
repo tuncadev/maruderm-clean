@@ -2,20 +2,20 @@
 # This file is distributed under the GPLv3.
 msgid ""
 msgstr ""
-"Project-Id-Version: SmartyParcel (formerly WC Ukr Shipping) 1.22.0\n"
+"Project-Id-Version: SmartyParcel - Shipping Automation & Order Tracking for GLS, InPost, Nova Post and more 1.23.5\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/wc-ukr-shipping\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-08-26T12:49:36+03:00\n"
+"POT-Creation-Date: 2026-10-16T13:49:20+03:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.6.0\n"
 "X-Domain: wc-ukr-shipping\n"
 
 #. Plugin Name of the plugin
-msgid "SmartyParcel (formerly WC Ukr Shipping)"
+msgid "SmartyParcel - Shipping Automation & Order Tracking for GLS, InPost, Nova Post and more"
 msgstr ""
 
 #. Plugin URI of the plugin
@@ -23,7 +23,7 @@ msgid "https://smartyparcel.com"
 msgstr ""
 
 #. Description of the plugin
-msgid "Multi-carrier order tracking and shipping solution for WooCommerce."
+msgid "The easiest way to automate shipping in WooCommerce: pickup points at checkout (list or map), one-click shipping labels and order tracking."
 msgstr ""
 
 #. Author of the plugin
@@ -76,7 +76,7 @@ msgid "Internal server error"
 msgstr ""
 
 #: lang/frontend.php:1
-#: src/Http/Controllers/CarriersController.php:97
+#: src/Http/Controllers/CarriersController.php:111
 msgid "Invalid carrier"
 msgstr ""
 
@@ -93,9 +93,8 @@ msgid "Please describe the reasons for deactivation in more detail"
 msgstr ""
 
 #: lang/frontend.php:1
-#: views/automation.php:17
+#: views/automation.php:21
 #: views/settings_general.php:35
-#: views/tools.php:17
 msgid "Save"
 msgstr ""
 
@@ -143,74 +142,58 @@ msgstr ""
 msgid "You are deactivating the SmartyParcel plugin."
 msgstr ""
 
-#: src/Component/Carriers/CarrierCatalog.php:63
-#: src/Component/Carriers/CarrierCatalog.php:103
-#: src/Component/Carriers/CarrierCatalog.php:134
-#: src/Component/Carriers/CarrierCatalog.php:167
-#: src/Services/CarrierService.php:148
-msgid "Pickup points"
-msgstr ""
-
-#: src/Component/Carriers/CarrierCatalog.php:67
+#: src/Component/Carriers/CarrierCatalog.php:62
 #: views/settings_general.php:31
 msgid "Checkout"
 msgstr ""
 
-#: src/Component/Carriers/CarrierCatalog.php:70
+#: src/Component/Carriers/CarrierCatalog.php:65
 msgid "Display language of cities and departments"
 msgstr ""
 
-#: src/Component/Carriers/CarrierCatalog.php:72
+#: src/Component/Carriers/CarrierCatalog.php:67
 msgid "Ukrainian"
 msgstr ""
 
-#: src/Component/Carriers/CarrierCatalog.php:73
+#: src/Component/Carriers/CarrierCatalog.php:68
 msgid "Russian"
 msgstr ""
 
-#: src/Component/Carriers/CarrierCatalog.php:79
+#: src/Component/Carriers/CarrierCatalog.php:74
 msgid "Use Nova Poshta online directory for search settlements"
 msgstr ""
 
-#: src/Component/Carriers/CarrierCatalog.php:80
+#: src/Component/Carriers/CarrierCatalog.php:75
 msgid "If enabled, the plugin will use online directory api for both warehouse and address delivery"
 msgstr ""
 
-#: src/Component/Carriers/CarrierCatalog.php:83
+#: src/Component/Carriers/CarrierCatalog.php:78
 #: src/Modules/Frontend/Account.php:31
 msgid "Shipping label"
 msgstr ""
 
-#: src/Component/Carriers/CarrierCatalog.php:86
+#: src/Component/Carriers/CarrierCatalog.php:81
 msgid "Global params as default"
 msgstr ""
 
-#: src/Component/Carriers/CarrierCatalog.php:106
-msgid "Bearer eCom token of Ukrposhta"
+#: src/Component/Carriers/CarrierCatalog.php:85
+msgid "Use legacy shipping label form"
 msgstr ""
 
-#: src/Component/Carriers/CarrierCatalog.php:107
-msgid "Bearer eCom token is required to search for warehouses across Ukraine."
+#: src/Component/Carriers/CarrierCatalog.php:86
+msgid "If enabled, the plugin will use the old Nova Poshta shipping label form instead of the new one"
 msgstr ""
 
-#: src/Component/Carriers/CarrierCatalog.php:137
-msgid "API Key of Nova Post"
+#: src/Component/ListTable/AutomationListTable.php:46
+msgid "Yes"
 msgstr ""
 
-#: src/Component/Carriers/CarrierCatalog.php:138
-msgid "API key is required to search for warehouses and PUDO across Europe"
-msgstr ""
-
-#: src/Component/Carriers/CarrierCatalog.php:170
-msgid "API Token of Meest Post"
-msgstr ""
-
-#: src/Component/Carriers/CarrierCatalog.php:171
-msgid "API token is required to search for warehouses and PUDO of Meest Post"
+#: src/Component/ListTable/AutomationListTable.php:46
+msgid "No"
 msgstr ""
 
 #: src/Component/ListTable/AutomationListTable.php:56
-#: views/automation.php:26
+#: views/automation.php:30
 msgid "Name"
 msgstr ""
 
@@ -223,7 +206,7 @@ msgid "Event data"
 msgstr ""
 
 #: src/Component/ListTable/AutomationListTable.php:59
-#: views/automation.php:32
+#: views/automation.php:36
 msgid "Active"
 msgstr ""
 
@@ -232,8 +215,8 @@ msgid "Created At"
 msgstr ""
 
 #: src/Component/ListTable/AutomationListTable.php:92
-#: src/Modules/Backend/OptionsPage.php:184
-#: src/Modules/Backend/OptionsPage.php:185
+#: src/Modules/Backend/OptionsPage.php:154
+#: src/Modules/Backend/OptionsPage.php:155
 msgid "Edit"
 msgstr ""
 
@@ -245,6 +228,12 @@ msgstr ""
 #: views/order/edit_order_metabox.php:31
 #: views/order/ttn_widget.php:21
 msgid "Delete"
+msgstr ""
+
+#: src/Component/Validation/GLSCheckoutValidator.php:20
+#: src/Component/Validation/InPostCheckoutValidator.php:20
+#: src/Component/Validation/PostNordCheckoutValidator.php:20
+msgid "Please choice a Service Point"
 msgstr ""
 
 #: src/Component/Validation/MeestCheckoutValidator.php:22
@@ -267,159 +256,305 @@ msgstr ""
 msgid "Select warehouse for Rozetka Delivery"
 msgstr ""
 
-#: src/Component/Validation/UkrposhtaCheckoutValidator.php:22
+#: src/Component/Validation/UkrposhtaCheckoutValidator.php:20
 msgid "Select Ukrposhta warehouse"
 msgstr ""
 
-#: src/Foundation/MeestAddressShipping.php:19
-#: src/Foundation/MeestAddressShipping.php:54
-msgid "Meest Post Address"
+#: src/Foundation/DhlExpressAddressShipping.php:20
+#: src/Foundation/DhlExpressAddressShipping.php:55
+msgid "DHL Express Address Delivery"
 msgstr ""
 
+#: src/Foundation/DhlExpressAddressShipping.php:58
+#: src/Modules/Backend/ShippingItemDrawer.php:56
+#: src/Modules/Backend/ShippingItemDrawer.php:61
+msgid "Service type"
+msgstr ""
+
+#: src/Foundation/DhlExpressAddressShipping.php:65
+#: src/Foundation/GLSAddressShipping.php:57
+#: src/Foundation/GLSShipping.php:57
+#: src/Foundation/InPostAddressShipping.php:57
+#: src/Foundation/InPostShipping.php:57
 #: src/Foundation/MeestAddressShipping.php:57
 #: src/Foundation/MeestShipping.php:57
 #: src/Foundation/NovaGlobalAddress.php:57
 #: src/Foundation/NovaPoshtaShipping.php:84
+#: src/Foundation/NovaPostAddressShipping.php:57
 #: src/Foundation/NovaPostShipping.php:57
+#: src/Foundation/PostNordAddressShipping.php:57
+#: src/Foundation/PostNordShipping.php:69
 #: src/Foundation/RozetkaDeliveryShipping.php:57
 #: src/Foundation/UkrPoshtaAddressShipping.php:73
 #: src/Foundation/UkrPoshtaShipping.php:73
 msgid "Type of shipping cost calculation"
 msgstr ""
 
+#: src/Foundation/DhlExpressAddressShipping.php:67
+#: src/Foundation/GLSAddressShipping.php:59
+#: src/Foundation/GLSShipping.php:59
+#: src/Foundation/InPostAddressShipping.php:59
+#: src/Foundation/InPostShipping.php:59
 #: src/Foundation/MeestAddressShipping.php:59
 #: src/Foundation/MeestShipping.php:59
 #: src/Foundation/NovaGlobalAddress.php:59
 #: src/Foundation/NovaPoshtaShipping.php:86
+#: src/Foundation/NovaPostAddressShipping.php:59
 #: src/Foundation/NovaPostShipping.php:59
+#: src/Foundation/PostNordAddressShipping.php:59
+#: src/Foundation/PostNordShipping.php:71
 #: src/Foundation/UkrPoshtaAddressShipping.php:75
 #: src/Foundation/UkrPoshtaShipping.php:75
 msgid "Access to the SmartyParcel Rates API is only available on paid plans"
 msgstr ""
 
+#: src/Foundation/DhlExpressAddressShipping.php:71
+#: src/Foundation/GLSAddressShipping.php:63
+#: src/Foundation/GLSShipping.php:63
+#: src/Foundation/InPostAddressShipping.php:63
+#: src/Foundation/InPostShipping.php:63
 #: src/Foundation/MeestAddressShipping.php:63
 #: src/Foundation/MeestShipping.php:63
 #: src/Foundation/NovaGlobalAddress.php:63
 #: src/Foundation/NovaPoshtaShipping.php:90
+#: src/Foundation/NovaPostAddressShipping.php:63
 #: src/Foundation/NovaPostShipping.php:63
+#: src/Foundation/PostNordAddressShipping.php:63
+#: src/Foundation/PostNordShipping.php:75
 #: src/Foundation/RozetkaDeliveryShipping.php:61
 #: src/Foundation/UkrPoshtaAddressShipping.php:79
 #: src/Foundation/UkrPoshtaShipping.php:79
 msgid "Fixed"
 msgstr ""
 
+#: src/Foundation/DhlExpressAddressShipping.php:72
+#: src/Foundation/GLSAddressShipping.php:64
+#: src/Foundation/GLSShipping.php:64
+#: src/Foundation/InPostAddressShipping.php:64
+#: src/Foundation/InPostShipping.php:64
 #: src/Foundation/MeestAddressShipping.php:64
 #: src/Foundation/MeestShipping.php:64
 #: src/Foundation/NovaGlobalAddress.php:64
 #: src/Foundation/NovaPoshtaShipping.php:91
+#: src/Foundation/NovaPostAddressShipping.php:64
 #: src/Foundation/NovaPostShipping.php:64
+#: src/Foundation/PostNordAddressShipping.php:64
+#: src/Foundation/PostNordShipping.php:76
 #: src/Foundation/UkrPoshtaAddressShipping.php:80
 #: src/Foundation/UkrPoshtaShipping.php:80
 msgid "SmartyParcel Rates API"
 msgstr ""
 
+#: src/Foundation/DhlExpressAddressShipping.php:77
+#: src/Foundation/GLSAddressShipping.php:69
+#: src/Foundation/GLSShipping.php:69
+#: src/Foundation/InPostAddressShipping.php:69
+#: src/Foundation/InPostShipping.php:69
 #: src/Foundation/MeestAddressShipping.php:69
 #: src/Foundation/MeestShipping.php:69
 #: src/Foundation/NovaGlobalAddress.php:69
 #: src/Foundation/NovaPoshtaShipping.php:96
+#: src/Foundation/NovaPostAddressShipping.php:69
 #: src/Foundation/NovaPostShipping.php:69
+#: src/Foundation/PostNordAddressShipping.php:69
+#: src/Foundation/PostNordShipping.php:81
 #: src/Foundation/RozetkaDeliveryShipping.php:66
 #: src/Foundation/UkrPoshtaAddressShipping.php:87
 #: src/Foundation/UkrPoshtaShipping.php:87
 msgid "Fixed shipping cost"
 msgstr ""
 
-#: src/Foundation/MeestAddressShipping.php:77
-#: src/Foundation/MeestShipping.php:77
-#: src/Foundation/NovaPoshtaShipping.php:104
-#: src/Foundation/UkrPoshtaAddressShipping.php:95
-#: src/Foundation/UkrPoshtaShipping.php:95
-msgid "Include COD when calculating shipping cost"
-msgstr ""
-
-#: src/Foundation/MeestAddressShipping.php:79
-#: src/Foundation/MeestShipping.php:79
-#: src/Foundation/NovaPoshtaShipping.php:106
-#: src/Foundation/UkrPoshtaAddressShipping.php:97
-#: src/Foundation/UkrPoshtaShipping.php:97
-msgid "If checked and function supported by carrier, the COD service will be included in shipping cost."
-msgstr ""
-
+#: src/Foundation/DhlExpressAddressShipping.php:85
+#: src/Foundation/GLSAddressShipping.php:85
+#: src/Foundation/GLSShipping.php:85
+#: src/Foundation/InPostAddressShipping.php:85
+#: src/Foundation/InPostShipping.php:85
 #: src/Foundation/MeestAddressShipping.php:85
 #: src/Foundation/MeestShipping.php:85
 #: src/Foundation/NovaGlobalAddress.php:77
 #: src/Foundation/NovaPoshtaShipping.php:120
+#: src/Foundation/NovaPostAddressShipping.php:85
 #: src/Foundation/NovaPostShipping.php:77
+#: src/Foundation/PostNordAddressShipping.php:85
+#: src/Foundation/PostNordShipping.php:97
 #: src/Foundation/RozetkaDeliveryShipping.php:74
 #: src/Foundation/UkrPoshtaAddressShipping.php:111
 #: src/Foundation/UkrPoshtaShipping.php:111
 msgid "Include shipping cost to order total"
 msgstr ""
 
+#: src/Foundation/DhlExpressAddressShipping.php:87
+#: src/Foundation/GLSAddressShipping.php:87
+#: src/Foundation/GLSShipping.php:87
+#: src/Foundation/InPostAddressShipping.php:87
+#: src/Foundation/InPostShipping.php:87
 #: src/Foundation/MeestAddressShipping.php:87
 #: src/Foundation/MeestShipping.php:87
 #: src/Foundation/NovaGlobalAddress.php:79
 #: src/Foundation/NovaPoshtaShipping.php:122
+#: src/Foundation/NovaPostAddressShipping.php:87
 #: src/Foundation/NovaPostShipping.php:79
+#: src/Foundation/PostNordAddressShipping.php:87
+#: src/Foundation/PostNordShipping.php:99
 #: src/Foundation/RozetkaDeliveryShipping.php:76
 #: src/Foundation/UkrPoshtaAddressShipping.php:113
 #: src/Foundation/UkrPoshtaShipping.php:113
 msgid "If checked, the shipping cost will be added to the order total."
 msgstr ""
 
+#: src/Foundation/DhlExpressAddressShipping.php:92
+#: src/Foundation/GLSAddressShipping.php:92
+#: src/Foundation/GLSShipping.php:92
+#: src/Foundation/InPostAddressShipping.php:92
+#: src/Foundation/InPostShipping.php:92
 #: src/Foundation/MeestAddressShipping.php:92
 #: src/Foundation/MeestShipping.php:92
 #: src/Foundation/NovaGlobalAddress.php:84
 #: src/Foundation/NovaPoshtaShipping.php:127
+#: src/Foundation/NovaPostAddressShipping.php:92
 #: src/Foundation/NovaPostShipping.php:84
+#: src/Foundation/PostNordAddressShipping.php:92
+#: src/Foundation/PostNordShipping.php:104
 #: src/Foundation/RozetkaDeliveryShipping.php:81
 #: src/Foundation/UkrPoshtaAddressShipping.php:118
 #: src/Foundation/UkrPoshtaShipping.php:118
 msgid "Enable free shipping rule"
 msgstr ""
 
+#: src/Foundation/DhlExpressAddressShipping.php:94
+#: src/Foundation/GLSAddressShipping.php:94
+#: src/Foundation/GLSShipping.php:94
+#: src/Foundation/InPostAddressShipping.php:94
+#: src/Foundation/InPostShipping.php:94
 #: src/Foundation/MeestAddressShipping.php:94
 #: src/Foundation/MeestShipping.php:94
 #: src/Foundation/NovaGlobalAddress.php:86
 #: src/Foundation/NovaPoshtaShipping.php:129
+#: src/Foundation/NovaPostAddressShipping.php:94
 #: src/Foundation/NovaPostShipping.php:86
+#: src/Foundation/PostNordAddressShipping.php:94
+#: src/Foundation/PostNordShipping.php:106
 #: src/Foundation/RozetkaDeliveryShipping.php:83
 #: src/Foundation/UkrPoshtaAddressShipping.php:120
 #: src/Foundation/UkrPoshtaShipping.php:120
 msgid "If checked, free shipping would be available based on order amount."
 msgstr ""
 
+#: src/Foundation/DhlExpressAddressShipping.php:99
+#: src/Foundation/GLSAddressShipping.php:99
+#: src/Foundation/GLSShipping.php:99
+#: src/Foundation/InPostAddressShipping.php:99
+#: src/Foundation/InPostShipping.php:99
 #: src/Foundation/MeestAddressShipping.php:99
 #: src/Foundation/MeestShipping.php:99
 #: src/Foundation/NovaGlobalAddress.php:91
 #: src/Foundation/NovaPoshtaShipping.php:134
+#: src/Foundation/NovaPostAddressShipping.php:99
 #: src/Foundation/NovaPostShipping.php:91
+#: src/Foundation/PostNordAddressShipping.php:99
+#: src/Foundation/PostNordShipping.php:111
 #: src/Foundation/RozetkaDeliveryShipping.php:88
 #: src/Foundation/UkrPoshtaAddressShipping.php:125
 #: src/Foundation/UkrPoshtaShipping.php:125
 msgid "Minimum amount for free shipping"
 msgstr ""
 
+#: src/Foundation/DhlExpressAddressShipping.php:106
+#: src/Foundation/GLSAddressShipping.php:106
+#: src/Foundation/GLSShipping.php:106
+#: src/Foundation/InPostAddressShipping.php:106
+#: src/Foundation/InPostShipping.php:106
 #: src/Foundation/MeestAddressShipping.php:106
 #: src/Foundation/MeestShipping.php:106
 #: src/Foundation/NovaGlobalAddress.php:98
 #: src/Foundation/NovaPoshtaShipping.php:141
+#: src/Foundation/NovaPostAddressShipping.php:106
 #: src/Foundation/NovaPostShipping.php:98
+#: src/Foundation/PostNordAddressShipping.php:106
+#: src/Foundation/PostNordShipping.php:118
 #: src/Foundation/RozetkaDeliveryShipping.php:95
 #: src/Foundation/UkrPoshtaAddressShipping.php:132
 #: src/Foundation/UkrPoshtaShipping.php:132
 msgid "Free shipping method name"
 msgstr ""
 
+#: src/Foundation/DhlExpressAddressShipping.php:108
+#: src/Foundation/GLSAddressShipping.php:108
+#: src/Foundation/GLSShipping.php:108
+#: src/Foundation/InPostAddressShipping.php:108
+#: src/Foundation/InPostShipping.php:108
 #: src/Foundation/MeestAddressShipping.php:108
 #: src/Foundation/MeestShipping.php:108
 #: src/Foundation/NovaGlobalAddress.php:100
 #: src/Foundation/NovaPoshtaShipping.php:143
+#: src/Foundation/NovaPostAddressShipping.php:108
 #: src/Foundation/NovaPostShipping.php:100
+#: src/Foundation/PostNordAddressShipping.php:108
+#: src/Foundation/PostNordShipping.php:120
 #: src/Foundation/RozetkaDeliveryShipping.php:97
 #: src/Foundation/UkrPoshtaAddressShipping.php:134
 #: src/Foundation/UkrPoshtaShipping.php:134
 msgid "Free shipping"
+msgstr ""
+
+#: src/Foundation/GLSAddressShipping.php:19
+#: src/Foundation/GLSAddressShipping.php:54
+msgid "GLS Address Delivery"
+msgstr ""
+
+#: src/Foundation/GLSAddressShipping.php:77
+#: src/Foundation/GLSShipping.php:77
+#: src/Foundation/InPostAddressShipping.php:77
+#: src/Foundation/InPostShipping.php:77
+#: src/Foundation/MeestAddressShipping.php:77
+#: src/Foundation/MeestShipping.php:77
+#: src/Foundation/NovaPoshtaShipping.php:104
+#: src/Foundation/NovaPostAddressShipping.php:77
+#: src/Foundation/PostNordAddressShipping.php:77
+#: src/Foundation/PostNordShipping.php:89
+#: src/Foundation/UkrPoshtaAddressShipping.php:95
+#: src/Foundation/UkrPoshtaShipping.php:95
+msgid "Include COD when calculating shipping cost"
+msgstr ""
+
+#: src/Foundation/GLSAddressShipping.php:79
+#: src/Foundation/GLSShipping.php:79
+#: src/Foundation/InPostAddressShipping.php:79
+#: src/Foundation/InPostShipping.php:79
+#: src/Foundation/MeestAddressShipping.php:79
+#: src/Foundation/MeestShipping.php:79
+#: src/Foundation/NovaPoshtaShipping.php:106
+#: src/Foundation/NovaPostAddressShipping.php:79
+#: src/Foundation/PostNordAddressShipping.php:79
+#: src/Foundation/PostNordShipping.php:91
+#: src/Foundation/UkrPoshtaAddressShipping.php:97
+#: src/Foundation/UkrPoshtaShipping.php:97
+msgid "If checked and function supported by carrier, the COD service will be included in shipping cost."
+msgstr ""
+
+#: src/Foundation/GLSShipping.php:19
+#: src/Foundation/GLSShipping.php:54
+msgid "GLS Service Points"
+msgstr ""
+
+#: src/Foundation/InPostAddressShipping.php:19
+msgid "InPost Address Delivery"
+msgstr ""
+
+#: src/Foundation/InPostAddressShipping.php:54
+#: src/Foundation/PostNordAddressShipping.php:19
+#: src/Foundation/PostNordAddressShipping.php:54
+msgid "PostNord Address"
+msgstr ""
+
+#: src/Foundation/InPostShipping.php:19
+#: src/Foundation/InPostShipping.php:54
+msgid "InPost Service Points"
+msgstr ""
+
+#: src/Foundation/MeestAddressShipping.php:19
+#: src/Foundation/MeestAddressShipping.php:54
+msgid "Meest Post Address"
 msgstr ""
 
 #: src/Foundation/MeestShipping.php:19
@@ -436,21 +571,22 @@ msgid "Delivery types"
 msgstr ""
 
 #: src/Foundation/NovaPoshtaShipping.php:68
-#: src/Modules/Frontend/AssetsLoader.php:99
+#: src/Modules/Frontend/AssetsLoader.php:102
 msgid "To warehouse"
 msgstr ""
 
 #: src/Foundation/NovaPoshtaShipping.php:69
-#: src/Modules/Frontend/AssetsLoader.php:100
+#: src/Modules/Frontend/AssetsLoader.php:103
 msgid "By courier"
 msgstr ""
 
 #: src/Foundation/NovaPoshtaShipping.php:70
-#: src/Modules/Frontend/AssetsLoader.php:101
+#: src/Modules/Frontend/AssetsLoader.php:104
 msgid "To poshtomat"
 msgstr ""
 
 #: src/Foundation/NovaPoshtaShipping.php:74
+#: src/Foundation/PostNordShipping.php:65
 msgid "You can choose which types of delivery will be processed by this shipping method or create several shipping methods with concrete delivery types separately."
 msgstr ""
 
@@ -470,9 +606,31 @@ msgstr ""
 msgid "If checked and function supported by carrier, the product dimensions will be send to rates api."
 msgstr ""
 
+#: src/Foundation/NovaPostAddressShipping.php:19
+#: src/Foundation/NovaPostAddressShipping.php:54
+msgid "Nova Post Address"
+msgstr ""
+
 #: src/Foundation/NovaPostShipping.php:19
 #: src/Foundation/NovaPostShipping.php:54
 msgid "Nova Post"
+msgstr ""
+
+#: src/Foundation/PostNordShipping.php:19
+#: src/Foundation/PostNordShipping.php:54
+msgid "PostNord Service Points"
+msgstr ""
+
+#: src/Foundation/PostNordShipping.php:57
+msgid "Service Point types"
+msgstr ""
+
+#: src/Foundation/PostNordShipping.php:60
+msgid "PUDO (Pickup points)"
+msgstr ""
+
+#: src/Foundation/PostNordShipping.php:61
+msgid "Parcel Box"
 msgstr ""
 
 #: src/Foundation/RozetkaDeliveryShipping.php:19
@@ -505,18 +663,22 @@ msgstr ""
 msgid "EXPRESS"
 msgstr ""
 
-#: src/Http/Controllers/CarriersController.php:41
+#: src/Http/Controllers/CarriersController.php:55
 msgid "Carrier enabled"
 msgstr ""
 
-#: src/Http/Controllers/CarriersController.php:42
+#: src/Http/Controllers/CarriersController.php:56
 msgid "Carrier disabled"
 msgstr ""
 
-#: src/Http/Controllers/CarriersController.php:80
+#: src/Http/Controllers/CarriersController.php:94
 #: src/Http/Controllers/OptionsController.php:31
-#: views/tools.php:26
 msgid "Settings saved successfully!"
+msgstr ""
+
+#: src/Http/Controllers/JWTController.php:39
+#: views/user/access_key.php:27
+msgid "Learn more"
 msgstr ""
 
 #: src/Http/Controllers/MigrationController.php:28
@@ -527,261 +689,259 @@ msgstr ""
 msgid "Unable to apply migrations"
 msgstr ""
 
-#: src/Http/Middleware/CheckManageWooPermission.php:17
+#: src/Http/Middleware/CheckManageWooPermission.php:22
 msgid "You do not have permission to access this action."
 msgstr ""
 
-#: src/Modules/Backend/OptionsPage.php:116
-#: src/Modules/Backend/OptionsPage.php:127
-#: src/Modules/Backend/OptionsPage.php:128
+#: src/Modules/Backend/OptionsPage.php:86
+#: src/Modules/Backend/OptionsPage.php:97
+#: src/Modules/Backend/OptionsPage.php:98
 msgid "Dashboard"
 msgstr ""
 
-#: src/Modules/Backend/OptionsPage.php:136
-#: src/Modules/Backend/OptionsPage.php:137
-#: src/Modules/Core/PluginInfo.php:39
-#: views/partial/settings_general/carriers.php:42
+#: src/Modules/Backend/OptionsPage.php:106
+#: src/Modules/Backend/OptionsPage.php:107
+#: src/Modules/Core/PluginInfo.php:42
+#: views/partial/settings_general/carriers.php:49
 msgid "Settings"
+msgstr ""
+
+#: src/Modules/Backend/OptionsPage.php:115
+#: src/Modules/Backend/OptionsPage.php:116
+msgid "Create TTN"
+msgstr ""
+
+#: src/Modules/Backend/OptionsPage.php:124
+#: src/Modules/Backend/OptionsPage.php:125
+#: views/orders.php:10
+msgid "Orders"
+msgstr ""
+
+#: src/Modules/Backend/OptionsPage.php:133
+#: src/Modules/Backend/OptionsPage.php:134
+msgid "Automation"
 msgstr ""
 
 #: src/Modules/Backend/OptionsPage.php:145
 #: src/Modules/Backend/OptionsPage.php:146
-msgid "Create TTN"
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:154
-#: src/Modules/Backend/OptionsPage.php:155
-#: views/orders.php:4
-msgid "Orders"
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:163
-#: src/Modules/Backend/OptionsPage.php:164
-msgid "Automation"
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:175
-#: src/Modules/Backend/OptionsPage.php:176
 #: views/order/ttn_widget.php:29
 msgid "Create"
 msgstr ""
 
-#: src/Modules/Backend/OptionsPage.php:193
-#: src/Modules/Backend/OptionsPage.php:194
-#: views/tools.php:14
-msgid "Tools"
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:205
-msgid "Warehouses data of Nova Poshta"
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:206
-msgid "Last update date:"
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:207
-msgid "Status:"
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:208
-msgid "Not completed"
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:209
-msgid "Completed"
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:210
-msgid "Unknown"
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:211
-msgid "Update warehouses"
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:212
-msgid "Continue update"
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:213
-msgid "Load areas..."
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:214
-msgid "Load cities..."
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:215
-msgid "Load warehouses..."
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:216
-msgid "Warehouses db updated successfully"
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:219
+#: src/Modules/Backend/OptionsPage.php:166
 msgid "Are you sure to restart migrations? This action cannot be canceled."
 msgstr ""
 
-#: src/Modules/Backend/OptionsPage.php:344
-msgid "Unable to detect carrier for order"
-msgstr ""
-
-#: src/Modules/Backend/OptionsPage.php:382
+#: src/Modules/Backend/OptionsPage.php:285
 msgid "Add rule"
 msgstr ""
 
-#: src/Modules/Backend/OptionsPage.php:400
+#: src/Modules/Backend/OptionsPage.php:303
 msgid "Rule not found"
 msgstr ""
 
-#: src/Modules/Backend/OptionsPage.php:409
+#: src/Modules/Backend/OptionsPage.php:313
 msgid "Rule saved successfully"
 msgstr ""
 
-#: src/Modules/Backend/Orders.php:150
+#: src/Modules/Backend/Orders.php:160
+#: views/user/access_key.php:11
 msgid "SmartyParcel"
 msgstr ""
 
-#: src/Modules/Backend/Orders.php:165
+#: src/Modules/Backend/Orders.php:175
 msgid "Purchase label is not available for this order."
 msgstr ""
 
-#: src/Modules/Backend/Orders.php:203
+#: src/Modules/Backend/Orders.php:213
 msgid "Edit shipping address"
 msgstr ""
 
-#: src/Modules/Backend/ShippingItemDrawer.php:46
-#: src/Modules/Backend/ShippingItemDrawer.php:52
-#: src/Modules/Backend/ShippingItemDrawer.php:55
+#: src/Modules/Backend/ShippingItemDrawer.php:48
+#: src/Modules/Backend/ShippingItemDrawer.php:54
+#: src/Modules/Backend/ShippingItemDrawer.php:57
 msgid "City"
 msgstr ""
 
-#: src/Modules/Backend/ShippingItemDrawer.php:47
+#: src/Modules/Backend/ShippingItemDrawer.php:49
 msgid "Warehouse / Poshtomat"
 msgstr ""
 
-#: src/Modules/Backend/ShippingItemDrawer.php:48
+#: src/Modules/Backend/ShippingItemDrawer.php:50
 msgid "Settlement"
 msgstr ""
 
-#: src/Modules/Backend/ShippingItemDrawer.php:49
+#: src/Modules/Backend/ShippingItemDrawer.php:51
 msgid "Street"
 msgstr ""
 
-#: src/Modules/Backend/ShippingItemDrawer.php:50
+#: src/Modules/Backend/ShippingItemDrawer.php:52
 msgid "House number"
 msgstr ""
 
-#: src/Modules/Backend/ShippingItemDrawer.php:51
+#: src/Modules/Backend/ShippingItemDrawer.php:53
 msgid "Flat"
 msgstr ""
 
-#: src/Modules/Backend/ShippingItemDrawer.php:53
-#: src/Modules/Backend/ShippingItemDrawer.php:56
+#: src/Modules/Backend/ShippingItemDrawer.php:55
+#: src/Modules/Backend/ShippingItemDrawer.php:58
 msgid "Warehouse"
 msgstr ""
 
-#: src/Modules/Backend/ShippingItemDrawer.php:54
-msgid "Service type"
+#: src/Modules/Backend/ShippingItemDrawer.php:59
+msgid "Service Point (PUDO)"
 msgstr ""
 
-#: src/Modules/Backend/ShippingItemDrawer.php:57
+#: src/Modules/Backend/ShippingItemDrawer.php:60
 msgid "Calculated shipping cost in checkout"
 msgstr ""
 
-#: src/Modules/Frontend/AssetsLoader.php:98
-msgid "Select shipping address"
+#. translators: %d: maximum length of the access key
+#: src/Modules/Backend/UserProfile.php:78
+msgid "SmartyParcel access key must not be longer than %d characters."
 msgstr ""
 
-#: src/Modules/Frontend/AssetsLoader.php:102
-msgid "To warehouse or poshtomat"
-msgstr ""
-
-#: src/Modules/Frontend/AssetsLoader.php:104
-#: src/Modules/Frontend/AssetsLoader.php:115
-msgid "Select locality"
+#: src/Modules/Frontend/AssetsLoader.php:101
+#: src/Modules/Frontend/AssetsLoader.php:109
+msgid "Select service point"
 msgstr ""
 
 #: src/Modules/Frontend/AssetsLoader.php:105
-msgid "Select warehouse"
-msgstr ""
-
-#: src/Modules/Frontend/AssetsLoader.php:106
-msgid "Select poshtomat"
+msgid "To warehouse or poshtomat"
 msgstr ""
 
 #: src/Modules/Frontend/AssetsLoader.php:107
-msgid "Select warehouse or poshtomat"
+#: src/Modules/Frontend/AssetsLoader.php:119
+msgid "Select locality"
 msgstr ""
 
 #: src/Modules/Frontend/AssetsLoader.php:108
-msgid "Enter address"
-msgstr ""
-
-#: src/Modules/Frontend/AssetsLoader.php:109
-msgid "Enter 3 or more characters to search"
+msgid "Select warehouse"
 msgstr ""
 
 #: src/Modules/Frontend/AssetsLoader.php:110
-msgid "Enter number or address of warehouse"
+msgid "Select poshtomat"
 msgstr ""
 
 #: src/Modules/Frontend/AssetsLoader.php:111
-msgid "Loading..."
+msgid "Select warehouse or poshtomat"
 msgstr ""
 
 #: src/Modules/Frontend/AssetsLoader.php:112
-msgid "Load more"
+msgid "Enter address"
 msgstr ""
 
 #: src/Modules/Frontend/AssetsLoader.php:113
-msgid "Nothing found"
+msgid "Enter 3 or more characters to search"
 msgstr ""
 
 #: src/Modules/Frontend/AssetsLoader.php:114
-msgid "Enter more chars"
+msgid "Enter number or address of warehouse"
+msgstr ""
+
+#: src/Modules/Frontend/AssetsLoader.php:115
+msgid "Loading..."
 msgstr ""
 
 #: src/Modules/Frontend/AssetsLoader.php:116
-msgid "Select street"
+msgid "Load more"
 msgstr ""
 
 #: src/Modules/Frontend/AssetsLoader.php:117
-msgid "Enter house"
+msgid "Nothing found"
 msgstr ""
 
 #: src/Modules/Frontend/AssetsLoader.php:118
+msgid "Enter more chars"
+msgstr ""
+
+#: src/Modules/Frontend/AssetsLoader.php:120
+msgid "Select street"
+msgstr ""
+
+#: src/Modules/Frontend/AssetsLoader.php:121
+msgid "Enter house"
+msgstr ""
+
+#: src/Modules/Frontend/AssetsLoader.php:122
 msgid "Enter flat number"
 msgstr ""
 
-#: src/Modules/Frontend/AssetsLoader.php:119
+#: src/Modules/Frontend/AssetsLoader.php:123
 msgid "Something went wrong"
 msgstr ""
 
-#: src/Modules/Frontend/Checkout.php:70
+#: src/Modules/Frontend/AssetsLoader.php:124
+msgid "Select on map"
+msgstr ""
+
+#: src/Modules/Frontend/AssetsLoader.php:125
+msgid "Select pickup point on map"
+msgstr ""
+
+#: src/Modules/Frontend/AssetsLoader.php:126
+msgid "Search location"
+msgstr ""
+
+#: src/Modules/Frontend/AssetsLoader.php:127
+msgid "Close"
+msgstr ""
+
+#: src/Modules/Frontend/AssetsLoader.php:128
+msgid "Zoom in the map to load pickup points"
+msgstr ""
+
+#: src/Modules/Frontend/AssetsLoader.php:129
+msgid "No pickup points in this area"
+msgstr ""
+
+#: src/Modules/Frontend/AssetsLoader.php:130
+msgid "Select"
+msgstr ""
+
+#: src/Modules/Frontend/AssetsLoader.php:131
+msgid "Unable to load the map"
+msgstr ""
+
+#: src/Modules/Frontend/Checkout.php:69
 msgid "Middle Name"
 msgstr ""
 
-#: src/Services/CarrierService.php:149
+#: src/Modules/Frontend/OrderCreator.php:83
+msgid "Selected service point"
+msgstr ""
+
+#: src/Services/CarrierService.php:147
+msgid "Pickup points"
+msgstr ""
+
+#: src/Services/CarrierService.php:148
 msgid "Address delivery"
 msgstr ""
 
-#: src/Services/CarrierService.php:150
+#: src/Services/CarrierService.php:149
 msgid "Rates calculation"
 msgstr ""
 
-#: src/Services/CarrierService.php:151
+#: src/Services/CarrierService.php:150
 msgid "Shipping labels"
 msgstr ""
 
-#: src/Services/CarrierService.php:152
-#: views/partial/settings_general/carriers.php:66
+#: src/Services/CarrierService.php:151
+#: views/partial/settings_general/carriers.php:73
 msgid "Tracking"
 msgstr ""
 
-#: views/automation.php:14
+#. translators: %d: maximum length of the access key
+#: src/Services/SmartyParcel/AccessService.php:37
+msgid "Access key must not be longer than %d characters."
+msgstr ""
+
+#: src/Services/SmartyParcel/AccessService.php:65
+msgid "An access key is now required to work with SmartyParcel. If you are the store owner, simply reconnect the store to SmartyParcel. Otherwise, ask the store owner for an access key and enter it in your user profile (Users → Profile → SmartyParcel)."
+msgstr ""
+
+#: views/automation.php:18
 msgid "Rule constructor"
 msgstr ""
 
@@ -793,18 +953,6 @@ msgstr ""
 msgid "Add tracking"
 msgstr ""
 
-#: views/partial/locator_message.php:13
-msgid "Use SmartyParcel Locator API"
-msgstr ""
-
-#: views/partial/locator_message.php:18
-msgid "Connect your store to SmartyParcel to access a unified database of pickup points from multiple carriers — without worrying about data updates or signing additional agreements."
-msgstr ""
-
-#: views/partial/locator_message.php:19
-msgid "Learn more"
-msgstr ""
-
 #: views/partial/pro_promotion.php:12
 msgid "Need help?"
 msgstr ""
@@ -813,39 +961,51 @@ msgstr ""
 msgid "Documentation"
 msgstr ""
 
-#: views/partial/pro_promotion.php:32
+#: views/partial/pro_promotion.php:26
+msgid "Contact support"
+msgstr ""
+
+#: views/partial/pro_promotion.php:38
 msgid "Unlock more features with paid plans"
 msgstr ""
 
-#: views/partial/pro_promotion.php:36
+#: views/partial/pro_promotion.php:42
 msgid "More shipments limit"
 msgstr ""
 
-#: views/partial/pro_promotion.php:39
-msgid "More carrier accounts"
-msgstr ""
-
-#: views/partial/pro_promotion.php:42
-msgid "Automatic calculation of shipping costs."
-msgstr ""
-
 #: views/partial/pro_promotion.php:45
-msgid "Shipping calculation based on order total"
+msgid "More own carrier accounts"
 msgstr ""
 
 #: views/partial/pro_promotion.php:48
-msgid "Possibility of mass generation of TTN in one click"
+msgid "Carrier live-rates"
 msgstr ""
 
 #: views/partial/pro_promotion.php:51
-msgid "Extended parcels analytics"
+msgid "Batch labels generation"
 msgstr ""
 
 #: views/partial/pro_promotion.php:54
+msgid "Batch labels printing"
+msgstr ""
+
+#: views/partial/pro_promotion.php:57
+msgid "Dynamic shipping rules"
+msgstr ""
+
+#: views/partial/pro_promotion.php:60
+msgid "Extended parcels analytics"
+msgstr ""
+
+#: views/partial/pro_promotion.php:63
+msgid "SMS notifications"
+msgstr ""
+
+#: views/partial/pro_promotion.php:66
 msgid "Premium support"
 msgstr ""
 
-#: views/partial/pro_promotion.php:62
+#: views/partial/pro_promotion.php:73
 msgid "Switch to paid plan"
 msgstr ""
 
@@ -853,89 +1013,72 @@ msgstr ""
 msgid "Enable the carriers you want to integrate with your store."
 msgstr ""
 
-#: views/partial/settings_general/carriers.php:15
+#: views/partial/settings_general/carriers.php:16
 msgid "List of supported carriers and features"
 msgstr ""
 
-#: views/partial/settings_general/carriers.php:32
+#: views/partial/settings_general/carriers.php:21
+msgid "List of supported Pickup Points"
+msgstr ""
+
+#: views/partial/settings_general/carriers.php:39
 msgid "Features:"
 msgstr ""
 
-#: views/partial/settings_general/carriers.php:64
-msgid "1000+ other carriers"
+#: views/partial/settings_general/carriers.php:71
+msgid "DHL, DPD, Fedex"
 msgstr ""
 
-#: views/partial/settings_general/carriers.php:69
-msgid "Shipments sent with any other carrier can be tracked by their tracking number."
+#: views/partial/settings_general/carriers.php:76
+msgid "Shipments sent with these carriers can be tracked by their tracking number."
 msgstr ""
 
-#: views/partial/settings_general/checkout.php:15
+#: views/partial/settings_general/checkout.php:12
+msgid "Google Maps API key"
+msgstr ""
+
+#: views/partial/settings_general/checkout.php:14
+msgid "Adds a \"Select on map\" button to the checkout pickup point fields. Works only when the store is connected to SmartyParcel."
+msgstr ""
+
+#: views/partial/settings_general/checkout.php:21
 msgid "Shipping block position on checkout page"
 msgstr ""
 
-#: views/partial/settings_general/checkout.php:17
+#: views/partial/settings_general/checkout.php:23
 msgid "Default section"
 msgstr ""
 
-#: views/partial/settings_general/checkout.php:18
+#: views/partial/settings_general/checkout.php:24
 msgid "Additional section"
 msgstr ""
 
-#: views/partial/settings_general/checkout.php:25
+#: views/partial/settings_general/checkout.php:31
 msgid "Color of spinner in frontend"
 msgstr ""
 
-#: views/partial/settings_general/checkout.php:32
+#: views/partial/settings_general/checkout.php:38
 msgid "Save last customer address"
 msgstr ""
 
-#: views/partial/settings_general/checkout.php:38
+#: views/partial/settings_general/checkout.php:44
 msgid "Inject additional shipping fields"
 msgstr ""
 
-#: views/partial/settings_general/checkout.php:44
+#: views/partial/settings_general/checkout.php:52
 msgid "Use currency conversion on rates estimation"
 msgstr ""
 
-#: views/partial/settings_general/checkout.php:46
+#: views/partial/settings_general/checkout.php:54
 msgid "Carriers often return shipping costs in the destination currency. If this option is enabled, SmartyParcel will convert the shipping cost to the store’s selected currency using average worldwide exchange rates."
 msgstr ""
 
 #: views/settings_general.php:19
-msgid "Carriers"
+msgid "Shipping methods"
 msgstr ""
 
-#: views/tools.php:30
-msgid "Migrate from WC Ukraine Shipping PRO"
-msgstr ""
-
-#: views/tools.php:33
-msgid "Sync old TTNs"
-msgstr ""
-
-#: views/tools.php:36
-msgid "Available <strong>%d TTNs</strong> to sync"
-msgstr ""
-
-#: views/tools.php:40
-msgid "Start sync"
-msgstr ""
-
-#: views/ttn/ttn_custom.php:12
 #: views/ttn/ttn_forbidden.php:12
 msgid "New TTN"
-msgstr ""
-
-#: views/ttn/ttn_custom.php:16
-msgid "The order has non-standard shipping method"
-msgstr ""
-
-#: views/ttn/ttn_custom.php:22
-msgid "Create for Nova Poshta"
-msgstr ""
-
-#: views/ttn/ttn_custom.php:27
-msgid "Create for Ukrposhta"
 msgstr ""
 
 #: views/ttn/ttn_forbidden.php:15
@@ -944,4 +1087,12 @@ msgstr ""
 
 #: views/ttn/ttn_forbidden.php:20
 msgid "Read more"
+msgstr ""
+
+#: views/user/access_key.php:15
+msgid "Access key"
+msgstr ""
+
+#: views/user/access_key.php:26
+msgid "Required to work with SmartyParcel in the admin panel (labels, tracking, etc.). The key defines what this user is allowed to do, e.g. labels only or full access, and is stored for this WordPress user only. The store owner receives it automatically when connecting the store; other users get it from the owner."
 msgstr ""

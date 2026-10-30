@@ -1,12 +1,12 @@
 === WCBoost - Products Compare ===
 Contributors: wcboost
 Tags: woocommerce, compare, product, product compare, woocommerce compare
-Tested up to: 7.0
-Stable tag: 1.1.1
+Tested up to: 7.1
+Stable tag: 1.1.2
 Requires PHP: 7.0
 Requires at least: 5.7
 WC requires at least: 3.0
-WC tested up to: 10.8
+WC tested up to: 11.1
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -109,6 +109,13 @@ Following the standards of WordPress and WooCommerce, you can find all the setti
 
 
 == Changelog ==
+
+= 1.1.2 =
+* New - Show a "Compare Page" post state next to the compare page in the admin Pages list.
+* Fixed - Compare bar not hidden in coming soon mode with WooCommerce 11.1.0, after the "launch-your-store" feature flag was retired.
+* Fixed - Compare bar visibility on 404 pages when coming soon mode is limited to store pages only.
+* Tweak - WordPress 7.1 compatibility.
+* Tweak - WooCommerce 11.1 compatibility.
 
 = 1.1.1 =
 * Fixed - Security: prevent unauthenticated disclosure of unpublished product data through the compare list.

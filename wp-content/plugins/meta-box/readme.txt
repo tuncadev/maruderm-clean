@@ -1,11 +1,11 @@
-=== Meta Box ===
+=== Meta Box - A Framework for Dynamic Websites ===
 Contributors: elightup, metabox, rilwis, f-j-kaiser, funkatronic, PerWiklander, ruanmer, tanng
 Donate link: https://metabox.io/pricing/
 Tags: custom fields, custom post types, post type, custom taxonomies, meta box
 Requires at least: 6.7
 Requires PHP: 7.4
-Tested up to: 7.0
-Stable tag: 5.14.1
+Tested up to: 7.1
+Stable tag: 5.15.3
 License: GPLv2 or later
 
 Meta Box plugin is a powerful, professional developer toolkit to create custom meta boxes and custom fields for your custom post types in WordPress.
@@ -115,6 +115,40 @@ This service is provided by the OpenStreetMap Foundation: [terms of use](https:/
 1. Post Taxonomy Fields
 
 == Changelog ==
+
+= 5.15.3 - 2026-10-20 =
+
+- Fix stored XSS in background field via unexpected array keys
+- Sanitize block editor field content on save
+- Fix a permission bypass in the `[rwmb_meta]` shortcode. The shortcode now checks whether the current user can read the object before it prints a value. Credit Mohammed Dsleman.
+  - Public posts and terms stay readable. Password-protected posts need `read_post` until the visitor enters the password
+  - User meta needs `edit_user`
+  - Use `rwmb_meta_shortcode_permission` to override the check when needed
+- Only allow predefined keys to be used for block bindings (#1707)
+- Declare the text fields of blocks to WPML
+
+= 5.15.3 =
+
+- Fix a permission bypass in the `[rwmb_meta]` shortcode. The shortcode now checks whether the current user can read the object before it prints a value.
+  - Public posts and terms stay readable. Password-protected posts need `read_post` until the visitor enters the password
+  - Settings pages, network settings pages, and models use their own capability
+  - User meta needs `edit_user`
+  - Use `rwmb_meta_shortcode_permission` to override the check when needed
+
+= 5.15.2 - 2026-10-07 =
+
+- Show feature image for post field (if post type supports), and avatar for user field
+
+= 5.15.1 - 2026-09-17 =
+
+- Fix multibyte IDs breaking WordPress 7.1 meta box tooltips
+- Fix focus handling for hidden validation error elements
+
+= 5.15.0 - 2026-09-03 =
+
+**Highlights:**
+
+This version adds support for WooCommerce HPOS that allows you to use Meta Box fields to WooCommerce orders (with WooCommerce's High-Performance Order Storage (HPOS) feature). For more information, see our [blog post](https://metabox.io/hpos-support/).
 
 = 5.14.1 - 2026-08-16 =
 
@@ -309,3 +343,6 @@ Fix validation for blocks
 [See full changelog here](https://metabox.io/changelog/).
 
 == Upgrade Notice ==
+
+= 5.15.3 =
+`[rwmb_meta]` now checks object permissions. User meta needs `edit_user`. Override with `rwmb_meta_shortcode_permission` when needed.

@@ -23,6 +23,7 @@ use Kirki\Ajax\WpAdmin;
 use Kirki\API\ContentManager\ContentManagerHelper;
 use Kirki\App\Supports\Facades\Page as FacadesPage;
 use Kirki\App\Supports\FileHandler;
+use Kirki\App\Supports\Role;
 use Kirki\Frontend\Preview\DataHelper;
 use Kirki\Frontend\Preview\Preview;
 use WP_Post;
@@ -38,7 +39,6 @@ class HelperFunctions
 
 	public static $custom_sections = [];
 	public static $global_session_id = false;
-	private static $printed_font_family_tracker = array();
 
 	private static $posts_where_filter_params = array();
 	/**
@@ -565,19 +565,20 @@ class HelperFunctions
 	}
 
 	/**
-	 * Save staged style blocks for a specific post and staged meta key.
+	 * Save staged style blocks for a specific post and stage version.
 	 *
-	 * @param int    $post_id   Post ID.
-	 * @param string $meta_key  Staged meta key (can be normal or random).
-	 * @param array  $styles    Styles array to save.
+	 * @param int    $post_id       Post ID.
+	 * @param string $meta_key      Style block meta key, the same one the published version uses.
+	 * @param array  $styles        Styles array to save.
+	 * @param int|false $stage_version Stage version, false saves the published value.
 	 * 
 	 * @deprecated
 	 * @see \Kirki\App\Managers\PageManager::save_deprecated_global_style_blocks()
 	 * @see \Kirki\App\Managers\PageManager::save_style_blocks()
 	 */
-	public static function save_staged_style_blocks($post_id, $meta_key, $styles)
+	public static function save_staged_style_blocks($post_id, $meta_key, $styles, $stage_version = false)
 	{
-		update_post_meta($post_id, $meta_key, $styles);
+		FacadesPage::write_page_meta((int) $post_id, $meta_key, $styles, $stage_version);
 		// $data = array(
 		// 	'type'    => 'COLLABORATION_UPDATE_GLOBAL_STYLE',
 		// 	'payload' => array('styleBlock' => $styles),
@@ -1331,7 +1332,6 @@ class HelperFunctions
 		$post_id = $params['post_id'] ?? null;
 		$get_style = $params['get_style'] ?? true;
 		$get_variable = $params['get_variable'] ?? true;
-		$get_fonts = $params['get_fonts'] ?? true;
 		$should_take_app_script = $params['should_take_app_script'] ?? true;
 		$prefix = $params['prefix'] ?? false;
 		$get_all_style_forcefully_if_get_style_true = $params['get_all_style_forcefully_if_get_style_true'] ?? false;
@@ -1360,9 +1360,6 @@ class HelperFunctions
 		$html = $preview->getHtml($options);// this method need to call first cause after that only used style block array construct.
 		$only_used_style_blocks = $get_all_style_forcefully_if_get_style_true ? $style_blocks : $preview->get_only_used_style_blocks();
 		$s = '';
-		if ($get_fonts) {
-			$s .= $preview->getCustomFontsLinks();
-		}
 
 		if ($get_style) {
 			//style will be false when it calls from collection single item. only first item will generate style. others item will be same.
@@ -1408,7 +1405,7 @@ class HelperFunctions
 
 		// `&lt;` `&gt;` and their numeric/hex forms, in any zero-padded spelling.
 		$content = preg_replace_callback(
-			'/&(?:lt|gt|#0*(?:60|62)|#[xX]0*3[ceCE]);/',
+			'/&(?:lt|gt|#0*(?:60|62)|#[xX]0*3[ceCE]);/i',
 			function ( $matches ) use ( &$held ) {
 				$key          = "\x02kirki-entity-" . count( $held ) . "\x03";
 				$held[ $key ] = $matches[0];
@@ -1451,12 +1448,8 @@ class HelperFunctions
 
 	public static function getFontsHTMLMarkup($fonts_data)
 	{
-		$font_family = str_replace(' ', '+', $fonts_data['family']);
-		if (isset($fonts_data['fontUrl']) && !in_array($font_family, self::$printed_font_family_tracker, true)) {
-			self::$printed_font_family_tracker[] = $font_family;
-
+		if (isset($fonts_data['fontUrl'])) {
 			$font_url = isset($fonts_data['localUrl']) ? $fonts_data['localUrl'] : $fonts_data['fontUrl'];
-
 			//phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedStylesheet
 			return '<link class="' . 'kirki-custom-fonts-link" href="' . $font_url . '" rel="stylesheet">';
 		}
@@ -2779,8 +2772,6 @@ class HelperFunctions
 			return;
 		}
 
-		unset($args['s']);
-
 		$all_custom_fields = ContentManagerHelper::get_post_type_custom_field_keys($post_parent);
 		$meta_query_args = ['relation' => 'OR'];
 		$reference_where_sql = '';
@@ -2804,17 +2795,21 @@ class HelperFunctions
 
 				if (!empty($matched_post_ids)) {
 					$ids = implode(',', array_map('intval', $matched_post_ids));
-					$reference_where_sql .= " OR {$wpdb->posts}.ID IN (
+					$reference_where_sql .= $wpdb->prepare(
+						" OR {$wpdb->posts}.ID IN (
 						SELECT post_id
 						FROM {$wpdb->prefix}kirki_cm_reference
-						WHERE field_meta_key = '{$meta_key}'
+						WHERE field_meta_key = %s
 						AND ref_post_id IN ($ids)
-					)";
+					)",
+						$meta_key
+					);
 				}
 			}
 		}
 
 		if (count($meta_query_args) > 1) {
+			unset($args['s']);
 			$args['meta_query'] = $meta_query_args;
 		}
 
@@ -2992,6 +2987,7 @@ class HelperFunctions
 			$total_terms = wp_count_terms(['taxonomy' => $params['taxonomy']]);
 		}
 
+		$total_terms = is_numeric($total_terms) ? (int) $total_terms : 0;
 		$total_pages = ($item_per_page > 0) ? ceil($total_terms / $item_per_page) : 1;
 		$prev_page = ($current_page > 1) ? $current_page - 1 : null;
 		$next_page = ($current_page < $total_pages) ? $current_page + 1 : null;
@@ -3057,6 +3053,7 @@ class HelperFunctions
 			'parent' => $parent,
 			'post_id' => $post_id,
 			'type' => $type,
+			'status' => 'approve',
 			'number' => $item_per_page,
 			'paged' => $current_page,
 			'offset' => $offset_cal,
@@ -3263,6 +3260,7 @@ class HelperFunctions
 		return self::has_access(
 			array(
 				KIRKI_ACCESS_LEVELS['FULL_ACCESS'],
+				KIRKI_ACCESS_LEVELS['EDITOR_ACCESS'],
 				KIRKI_ACCESS_LEVELS['CONTENT_ACCESS'],
 			)
 		);
@@ -3278,11 +3276,21 @@ class HelperFunctions
 		if (isset($_GET['editor-preview-token'])) {
 			//phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 			$editor_preview_token = self::sanitize_text(isset($_GET['editor-preview-token']) ? $_GET['editor-preview-token'] : '');
-			return self::is_post_editor_preview_token_valid($editor_preview_token);
+			$is_valid_token = self::is_post_editor_preview_token_valid($editor_preview_token);
+
+			// Token rides in the URL for this one entry request (a clicked link
+			// can't set headers) — stop it leaking onward via the Referer header
+			// on any request this page makes to third-party resources.
+			if ($is_valid_token && !headers_sent()) {
+				header('Referrer-Policy: no-referrer', false);
+			}
+
+			return $is_valid_token;
 		}
 		return self::has_access(
 			array(
 				KIRKI_ACCESS_LEVELS['FULL_ACCESS'],
+				KIRKI_ACCESS_LEVELS['EDITOR_ACCESS'],
 				KIRKI_ACCESS_LEVELS['CONTENT_ACCESS'],
 				KIRKI_ACCESS_LEVELS['VIEW_ACCESS'],
 			)
@@ -3362,7 +3370,7 @@ class HelperFunctions
 		$status = HelperFunctions::get_global_data_using_key('kirki_editor_read_only_access_status');
 		if ($status) {
 			$kirki_editor_read_only_access_token = HelperFunctions::get_global_data_using_key('kirki_editor_read_only_access_token');
-			if ($kirki_editor_read_only_access_token && $kirki_editor_read_only_access_token === $token) {
+			if ($kirki_editor_read_only_access_token && hash_equals((string) $kirki_editor_read_only_access_token, (string) $token)) {
 				return true;
 			}
 		}
@@ -3375,7 +3383,7 @@ class HelperFunctions
 	 * @deprecated Use Kirki\App\Wordpress\User::has_access
 	 * @see Kirki\App\Wordpress\User
 	 * @param string|string[] $access_level The access level to check access.
-	 * 
+	 *
 	 */
 	public static function has_access($access_level)
 	{
@@ -3384,28 +3392,89 @@ class HelperFunctions
 		}
 
 		$user = wp_get_current_user();
-		$roles = $user->roles;
-		$has_access = false;
 
-		if (is_array($access_level)) {
-			foreach ($roles as $role) {
-				$access = get_option('kirki_' . $role);
-				if (!empty($access) && in_array($access, $access_level, true)) {
-					$has_access = true;
-					break;
-				}
-			}
-		} elseif (is_string($access_level)) {
-			foreach ($roles as $role) {
-				$access = get_option('kirki_' . $role);
-				if (!empty($access) && $access === $access_level) {
-					$has_access = true;
-					break;
+		if (!$user || !$user->exists()) {
+			return false;
+		}
+
+		// Resolve via the role map directly — the container-bound User object
+		// isn't guaranteed to be registered when this runs early (plugins_loaded).
+		$role_levels = array_values(Role::get_access_levels_by_roles((array) $user->roles));
+		$required = is_array($access_level) ? $access_level : array($access_level);
+
+		return (bool) array_intersect($required, $role_levels);
+	}
+
+	/**
+	 * Safely unserialize imported data.
+	 *
+	 * Imported template meta originates from attacker-controlled JSON inside an
+	 * uploaded ZIP. A JSON string may itself be a serialized PHP object, which
+	 * must never be rehydrated (PHP Object Injection, CWE-502).
+	 *
+	 * @param mixed $value Raw meta value.
+	 * @return mixed Decoded value, or null when the payload carried an object.
+	 */
+	public static function safe_unserialize($value)
+	{
+		if (!is_string($value) || !is_serialized($value)) {
+			return $value;
+		}
+
+		$data = @unserialize(trim($value), array('allowed_classes' => false));
+
+		return self::contains_object($data) ? null : $data;
+	}
+
+	/**
+	 * Recursively test whether a value contains any object.
+	 * Catches __PHP_Incomplete_Class produced by allowed_classes => false.
+	 *
+	 * @param mixed $data Value to inspect.
+	 * @return boolean
+	 */
+	public static function contains_object($data)
+	{
+		if (is_object($data)) {
+			return true;
+		}
+
+		if (is_array($data)) {
+			foreach ($data as $item) {
+				if (self::contains_object($item)) {
+					return true;
 				}
 			}
 		}
 
-		return $has_access;
+		return false;
+	}
+
+	/**
+	 * Check if the current user is a WordPress administrator.
+	 * Admin-only features (settings, license, forms, import/export) use this.
+	 *
+	 * @return boolean
+	 */
+	public static function user_is_admin()
+	{
+		return self::user_is('administrator');
+	}
+
+	/**
+	 * Check if the user has builder power access (full or editor level) —
+	 * page CRUD, symbols, fonts, etc. Everything except site-admin features.
+	 *
+	 * @return boolean
+	 */
+	public static function user_has_builder_access()
+	{
+		return self::has_access(
+			array(
+				KIRKI_ACCESS_LEVELS['FULL_ACCESS'],
+				KIRKI_ACCESS_LEVELS['EDITOR_ACCESS'],
+			)
+		);
 	}
 
 	/**
@@ -3429,6 +3498,11 @@ class HelperFunctions
 	/**
 	 * HTTP get
 	 *
+	 * Uses wp_safe_remote_get() so that the request is validated against
+	 * allowed_redirect_hosts at the transport layer, providing a second
+	 * defence in depth beyond the is_safe_url() check callers should
+	 * perform before calling this wrapper.
+	 *
 	 * @param string $url api endpoint url.
 	 * @return string|bool response.
 	 * 
@@ -3438,7 +3512,7 @@ class HelperFunctions
 	public static function http_get($url, $args = array())
 	{
 		try {
-			$response = wp_remote_get($url, $args);
+			$response = wp_safe_remote_get($url, $args);
 
 			if ((!is_wp_error($response)) && (200 === wp_remote_retrieve_response_code($response))) {
 				$responseBody = $response['body'];
@@ -3455,6 +3529,11 @@ class HelperFunctions
 	/**
 	 * HTTP post
 	 *
+	 * Uses wp_safe_remote_post() so that the request is validated against
+	 * allowed_redirect_hosts at the transport layer, providing a second
+	 * defence in depth beyond the is_safe_url() check callers should
+	 * perform before calling this wrapper.
+	 *
 	 * @param string $url api endpoint url.
 	 * @param array  $options options.
 	 * @return array|WP_Error response.
@@ -3464,7 +3543,7 @@ class HelperFunctions
 	 */
 	public static function http_post($url, $options)
 	{
-		$res = wp_remote_post($url, $options);
+		$res = wp_safe_remote_post($url, $options);
 		return $res;
 	}
 
@@ -4880,6 +4959,46 @@ class HelperFunctions
 	}
 
 	/**
+	 * Whether a the environment is local or not.
+	 *
+	 * @return bool
+	 */
+	public static function is_localenv() {
+		// Depends on WP_ENVIRONMENT_TYPE const or env value
+		if ( 'local' !== wp_get_environment_type() ) {
+      return false;
+    }
+
+    return true;
+	}
+
+	/**
+	 * Whether an IP address falls into a private, loopback or reserved range.
+	 *
+	 * @param string $ip A validated IPv4 or IPv6 address.
+	 * @return bool True when the IP is private, loopback or reserved.
+	 */
+	private static function is_private_or_loopback_ip( $ip ) {
+		$reserved_prefixes = array(
+			'192.0.2.',    // TEST-NET-1, 192.0.2.0/24
+			'198.51.100.', // TEST-NET-2, 198.51.100.0/24
+			'203.0.113.',  // TEST-NET-3, 203.0.113.0/24
+		);
+
+		foreach ( $reserved_prefixes as $prefix ) {
+			if ( str_starts_with( $ip, $prefix ) ) {
+				return true;
+			}
+		}
+
+		return ! (bool) filter_var(
+			$ip,
+			FILTER_VALIDATE_IP,
+			FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
+		);
+	}
+
+	/**
 	 * Whether the target url is a safe, externally reachable http(s) URL.
 	 *
 	 * Rejects loopback, private, link-local and cloud-metadata addresses so a
@@ -4904,16 +5023,19 @@ class HelperFunctions
 			return false;
 		}
 
+		if (self::is_localenv()) {
+			return true;
+		}
+
 		if (filter_var($host, FILTER_VALIDATE_IP)) {
-			return (bool) filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+			$ip = $host;
+		} else {
+			$ip = gethostbyname($host);
+			if ($ip === $host) {
+				return false;
+			}
 		}
 
-		$ip = gethostbyname($host);
-
-		if (!filter_var($ip, FILTER_VALIDATE_IP) || $ip === $host) {
-			return false;
-		}
-
-		return (bool) filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+		return ! self::is_private_or_loopback_ip($ip);
 	}
 }

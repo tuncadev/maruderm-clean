@@ -4,8 +4,14 @@ namespace kirillbdev\WCUkrShipping\Modules\Frontend;
 
 use kirillbdev\WCUkrShipping\Component\Block\ShippingBlockIntegration;
 use kirillbdev\WCUkrShipping\Enums\CarrierSlug;
+use kirillbdev\WCUkrShipping\Foundation\DhlExpressAddressShipping;
+use kirillbdev\WCUkrShipping\Foundation\GLSAddressShipping;
+use kirillbdev\WCUkrShipping\Foundation\GLSShipping;
+use kirillbdev\WCUkrShipping\Foundation\InPostAddressShipping;
+use kirillbdev\WCUkrShipping\Foundation\InPostShipping;
 use kirillbdev\WCUkrShipping\Foundation\NovaGlobalAddress;
 use kirillbdev\WCUkrShipping\Foundation\NovaPoshtaShipping;
+use kirillbdev\WCUkrShipping\Foundation\NovaPostAddressShipping;
 use kirillbdev\WCUkrShipping\Foundation\NovaPostShipping;
 use kirillbdev\WCUkrShipping\Foundation\PostNordAddressShipping;
 use kirillbdev\WCUkrShipping\Foundation\PostNordShipping;
@@ -19,8 +25,6 @@ use kirillbdev\WCUSCore\Contracts\ModuleInterface;
 
 class ShippingMethod implements ModuleInterface
 {
-    private static ?string $cachedRateHash = null;
-
     /**
      * Boot function
      *
@@ -32,6 +36,7 @@ class ShippingMethod implements ModuleInterface
         add_filter('woocommerce_cart_shipping_packages', [$this, 'calculatePackageRateHash']);
         add_filter('woocommerce_cart_shipping_method_full_label', [$this, 'appendViewCostToRateLabel'], 10, 2);
         add_filter('woocommerce_order_shipping_to_display', [$this, 'displayOrderViewCost'], 10, 2);
+        add_filter('woocommerce_get_order_item_totals', [$this, 'preventEmailFreeShippingLabel'], 10, 2);
 
         // test
         add_action( 'woocommerce_blocks_loaded', function () {
@@ -62,6 +67,7 @@ class ShippingMethod implements ModuleInterface
         }
         if (in_array(CarrierSlug::NOVA_POST, $activeCarriers)) {
             $methods[WCUS_SHIPPING_METHOD_NOVA_POST] = NovaPostShipping::class;
+            $methods[WCUS_SHIPPING_METHOD_NOVA_POST_ADDRESS] = NovaPostAddressShipping::class;
         }
         if (in_array(CarrierSlug::NOVA_GLOBAL, $activeCarriers)) {
             $methods[WCUS_SHIPPING_METHOD_NOVA_GLOBAL_ADDRESS] = NovaGlobalAddress::class;
@@ -73,6 +79,17 @@ class ShippingMethod implements ModuleInterface
         if (in_array(CarrierSlug::POST_NORD, $activeCarriers)) {
             $methods[WCUS_SHIPPING_METHOD_POST_NORD] = PostNordShipping::class;
             $methods[WCUS_SHIPPING_METHOD_POST_NORD_ADDRESS] = PostNordAddressShipping::class;
+        }
+        if (in_array(CarrierSlug::INPOST, $activeCarriers)) {
+            $methods[WCUS_SHIPPING_METHOD_INPOST] = InPostShipping::class;
+            $methods[WCUS_SHIPPING_METHOD_INPOST_ADDRESS] = InPostAddressShipping::class;
+        }
+        if (in_array(CarrierSlug::GLS, $activeCarriers)) {
+            $methods[WCUS_SHIPPING_METHOD_GLS] = GLSShipping::class;
+            $methods[WCUS_SHIPPING_METHOD_GLS_ADDRESS] = GLSAddressShipping::class;
+        }
+        if (in_array(CarrierSlug::DHL_EXPRESS, $activeCarriers)) {
+            $methods[WCUS_SHIPPING_METHOD_DHL_EXPRESS_ADDRESS] = DhlExpressAddressShipping::class;
         }
 
         return $methods;
@@ -87,32 +104,32 @@ class ShippingMethod implements ModuleInterface
         }
 
         $chosenMethods = wc_get_chosen_shipping_method_ids();
-        $supportedMethods = [
-            WC_UKR_SHIPPING_NP_SHIPPING_NAME,
-            WCUS_SHIPPING_METHOD_UKRPOSHTA,
-            WCUS_SHIPPING_METHOD_UKRPOSHTA_ADDRESS,
-            WCUS_SHIPPING_METHOD_NOVA_POST,
-            WCUS_SHIPPING_METHOD_ROZETKA,
-            WCUS_SHIPPING_METHOD_MEEST,
-            WCUS_SHIPPING_METHOD_MEEST_ADDRESS,
-            WCUS_SHIPPING_METHOD_NOVA_GLOBAL_ADDRESS,
-            WCUS_SHIPPING_METHOD_POST_NORD,
-            WCUS_SHIPPING_METHOD_POST_NORD_ADDRESS,
-        ];
+        $supportedMethods = WCUSHelper::getPluginShippingMethodIds();
         foreach ($packages as $key => &$package) {
             if (isset($chosenMethods[$key])
                 && in_array($chosenMethods[$key], $supportedMethods, true)) {
-                // todo: bad solution! provide array cache implementation instead
-                if (self::$cachedRateHash === null) {
-                    self::$cachedRateHash = md5(
-                        sprintf('%s_%f', $chosenMethods[$key], microtime(true))
-                    );
-                }
-                $package['wcus_rates_hash'] = self::$cachedRateHash;
+                $package['wcus_rates_hash'] = $this->getRatesHash($chosenMethods[$key]);
             }
         }
 
         return $packages;
+    }
+
+    private function getRatesHash(string $methodId): string
+    {
+        $data = WCUSHelper::getCheckoutPostData();
+        $fields = array_filter(
+            $data,
+            fn($key) => strpos((string)$key, 'wcus_') === 0,
+            ARRAY_FILTER_USE_KEY
+        );
+        ksort($fields);
+
+        return md5((string)wp_json_encode([
+            'method' => $methodId,
+            'payment_method' => $data['payment_method'] ?? '',
+            'fields' => $fields,
+        ]));
     }
 
     /**
@@ -141,5 +158,27 @@ class ShippingMethod implements ModuleInterface
         return $viewCost === null
             ? $shipping
             : wc_price($viewCost, ['currency' => $order->get_currency()]) . ' (' . $shipping . ')';
+    }
+
+    /**
+     * Since WooCommerce 11.1 emails replace the shipping value with "Free!" when it equals the method name
+     * (zero shipping total), so make the value differ from the method name for plugin shipping methods.
+     *
+     * @param array $totalRows
+     * @param \WC_Order $order
+     */
+    public function preventEmailFreeShippingLabel($totalRows, $order): array
+    {
+        if (
+            !isset($totalRows['shipping']['value'], $totalRows['shipping']['meta'])
+            || $totalRows['shipping']['value'] !== $totalRows['shipping']['meta']
+            || !WCUSHelper::orderHasPluginShippingMethod($order)
+        ) {
+            return $totalRows;
+        }
+
+        $totalRows['shipping']['value'] = '<span class="wcus-shipping-method">' . $totalRows['shipping']['value'] . '</span>';
+
+        return $totalRows;
     }
 }

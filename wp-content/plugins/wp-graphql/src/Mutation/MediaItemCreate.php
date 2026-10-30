@@ -201,14 +201,15 @@ class MediaItemCreate {
 			// Check that the filetype is allowed
 			$check_file = wp_check_filetype( $sanitized_file_path );
 
-			// wp_http_validate_url() rejects 127/10/0/172.16-31/192.168 but not
-			// RFC 3927 link-local (169.254/16), which exposes cloud instance
-			// metadata (169.254.169.254). Reject those explicitly.
-			$host          = wp_parse_url( $uploaded_file_url, PHP_URL_HOST );
-			$is_link_local = is_string( $host ) && 0 === strpos( $host, '169.254.' );
+			// wp_http_validate_url() blocks 127/10/0/172.16-31/192.168 by the
+			// resolved IP but not RFC 3927 link-local (169.254/16), which
+			// exposes cloud instance metadata (169.254.169.254). Resolve the
+			// host and reject any request that lands on a non-public address, so
+			// a DNS name (or a decimal/octal/hex encoding of an address) that
+			// maps to an internal host cannot be used to reach it.
 
 			// if the file doesn't pass the check, throw an error
-			if ( ! $check_file['ext'] || ! $check_file['type'] || ! wp_http_validate_url( $uploaded_file_url ) || $is_link_local ) {
+			if ( ! $check_file['ext'] || ! $check_file['type'] || ! wp_http_validate_url( $uploaded_file_url ) || ! self::is_safe_remote_url( $uploaded_file_url ) ) {
 				// translators: %s is the file path.
 				throw new UserError( esc_html( sprintf( __( 'Invalid filePath "%s"', 'wp-graphql' ), $input['filePath'] ) ) );
 			}
@@ -264,7 +265,23 @@ class MediaItemCreate {
 			 */
 			$timeout_seconds = 300;
 
-			$temp_file = download_url( $uploaded_file_url, $timeout_seconds );
+			// download_url() follows redirects. wp_safe_remote_get() re-validates
+			// each hop, but only through wp_http_validate_url(), which does not
+			// cover every range is_safe_remote_url() rejects. Re-validate every
+			// redirect target with the same guard so a public URL cannot be used
+			// to redirect the server onto an internal address.
+			add_action( 'requests-requests.before_redirect', [ self::class, 'reject_unsafe_redirect' ] );
+
+			// finally guarantees the guard is removed on every exit path,
+			// including the WP < 6.2 case where reject_unsafe_redirect() throws a
+			// fatal Error (the Requests\Exception class does not exist) rather
+			// than a WP_Error, which would otherwise leave the guard registered
+			// on the worker for the rest of the process.
+			try {
+				$temp_file = download_url( $uploaded_file_url, $timeout_seconds );
+			} finally {
+				remove_action( 'requests-requests.before_redirect', [ self::class, 'reject_unsafe_redirect' ] );
+			}
 
 			/**
 			 * Handle the error from download_url if it occurs
@@ -309,7 +326,7 @@ class MediaItemCreate {
 			/**
 			 * Handle the error from wp_handle_sideload if it occurs
 			 */
-			if ( ! empty( $file['error'] ) ) {
+			if ( ! empty( $file['error'] ) || ! isset( $file['file'] ) ) {
 				throw new UserError( esc_html__( 'Sorry, the URL for this file is invalid, it must be a path to the mediaItem file', 'wp-graphql' ) );
 			}
 
@@ -318,7 +335,7 @@ class MediaItemCreate {
 			// WP_REST_Attachments_Controller::create_item_permissions_check()
 			// (added in WP 6.8). The wp_prevent_unsupported_mime_type_uploads
 			// filter mirrors core, so site owners can opt out the same way.
-			$detected_type = isset( $file['type'] ) && is_string( $file['type'] ) ? $file['type'] : '';
+			$detected_type = $file['type'];
 			if (
 				apply_filters( 'wp_prevent_unsupported_mime_type_uploads', true, $detected_type )
 				&& 0 === strpos( $detected_type, 'image/' )
@@ -446,5 +463,375 @@ class MediaItemCreate {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Rejects a redirect whose target is not safe for the server to fetch.
+	 *
+	 * Registered on the Requests before_redirect hook while a media file is
+	 * downloaded, so every hop of a redirect chain is validated with the same
+	 * host resolution as the initial URL. Throwing aborts the request; WP_Http
+	 * converts the exception into a WP_Error, which download_url() returns and
+	 * the caller surfaces as an invalid filePath.
+	 *
+	 * Public because WordPress must be able to invoke it as a hook callback; it
+	 * is not part of the extension API.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $location The URL the response is redirecting to.
+	 *
+	 * @return void
+	 * @throws \WpOrg\Requests\Exception When the redirect target is not publicly routable.
+	 */
+	public static function reject_unsafe_redirect( $location ) {
+		if ( ! is_string( $location ) || self::is_safe_remote_url( $location ) ) {
+			return;
+		}
+
+		// Abort the redirect. On WP 6.2+ WP_Http catches WpOrg\Requests\Exception
+		// and turns it into a WP_Error, so download_url() cleans up and returns
+		// that error. On WP < 6.2 the class is unavailable and this surfaces as a
+		// hard failure, which still fails closed: the upload is aborted before
+		// the server can be redirected onto an internal address.
+		throw new \WpOrg\Requests\Exception(
+			esc_html__( 'A redirect to a non-public address was blocked.', 'wp-graphql' ),
+			'wpgraphql_media_item_unsafe_redirect'
+		);
+	}
+
+	/**
+	 * Determines whether a remote URL is safe for the server to fetch.
+	 *
+	 * Resolves the host and returns false when the host does not resolve or any
+	 * resolved address is not publicly routable (loopback, private, link-local,
+	 * or otherwise reserved). Because the check runs against the resolved
+	 * address rather than the host text, a DNS name, or a decimal/octal/hex
+	 * encoding of an address, that maps to an internal host such as the
+	 * 169.254.169.254 cloud-metadata endpoint is rejected.
+	 *
+	 * Both IPv4 (A) and IPv6 (AAAA) records are resolved and every address is
+	 * validated. download_url() delegates to curl, which may connect over IPv6
+	 * even when a host also advertises a public IPv4 address, so validating the
+	 * IPv4 result alone would let a dual-stack host with a public A record and
+	 * an internal AAAA record (e.g. an IPv6 cloud-metadata endpoint) through.
+	 *
+	 * @param string $url The URL whose host should be validated.
+	 */
+	private static function is_safe_remote_url( string $url ): bool {
+		$host = wp_parse_url( $url, PHP_URL_HOST );
+
+		if ( ! is_string( $host ) || '' === $host ) {
+			return false;
+		}
+
+		// Unwrap an IPv6 literal, e.g. "[::1]" becomes "::1".
+		$host = trim( $host, '[]' );
+
+		// IP literals are checked directly. Anything else is resolved, which
+		// also normalizes numeric host encodings (e.g. "2852039166") to a
+		// dotted-quad address.
+		if ( filter_var( $host, FILTER_VALIDATE_IP ) ) {
+			$addresses = [ $host ];
+		} else {
+			$addresses = self::resolve_host_addresses( $host );
+		}
+
+		if ( empty( $addresses ) ) {
+			return false;
+		}
+
+		foreach ( $addresses as $address ) {
+			if ( ! self::is_public_ip( $address ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Resolves a host name to every IPv4 and IPv6 address it advertises.
+	 *
+	 * The gethostbynamel() built-in returns A (IPv4) records only. AAAA (IPv6)
+	 * records are resolved separately via dns_get_record() so a dual-stack host
+	 * cannot hide an internal IPv6 address behind a public IPv4 address.
+	 *
+	 * Both lookups fail closed. Resolving nothing yields no addresses, and
+	 * is_safe_remote_url() rejects a host that resolves to nothing. An AAAA lookup
+	 * that errors is treated the same way, rather than as a host with no IPv6, so a
+	 * transient resolver failure cannot leave the IPv6 side unchecked while the A
+	 * records vouch for the host.
+	 *
+	 * One limit worth naming: where dns_get_record() is unavailable, usually because
+	 * it is in disable_functions, there is no way to read AAAA records at all, and
+	 * only the A records are checked. Failing closed there would take the feature
+	 * away on those hosts entirely, so it proceeds. A host in that configuration is
+	 * relying on gethostbynamel() alone.
+	 *
+	 * @param string $host The host name to resolve.
+	 *
+	 * @return string[] The resolved IPv4 and IPv6 addresses, empty if none.
+	 */
+	private static function resolve_host_addresses( string $host ): array {
+		$addresses = [];
+
+		$ipv4 = gethostbynamel( $host );
+		if ( is_array( $ipv4 ) ) {
+			$addresses = $ipv4;
+		}
+
+		if ( function_exists( 'dns_get_record' ) ) {
+			$ipv6 = self::aaaa_addresses_from_records( dns_get_record( $host, DNS_AAAA ) );
+
+			// A lookup that failed cannot be treated as a host with no IPv6, so the
+			// whole host is refused. See aaaa_addresses_from_records().
+			if ( null === $ipv6 ) {
+				return [];
+			}
+
+			$addresses = array_merge( $addresses, $ipv6 );
+		}
+
+		return $addresses;
+	}
+
+	/**
+	 * Reads the IPv6 addresses out of a DNS_AAAA answer, telling a failed lookup apart
+	 * from a host that simply has no IPv6.
+	 *
+	 * The dns_get_record() built-in answers an empty array for a host with no AAAA
+	 * records, and false when the lookup itself failed. Those are different facts, and
+	 * only the first is safe to continue on. Treating a failure as "no IPv6 records" would
+	 * validate the A records, report the host as safe, and leave curl free to connect
+	 * over IPv6 to an address nothing looked at, which is the bypass the dual-stack
+	 * resolution exists to prevent.
+	 *
+	 * @param array<int,array<string,mixed>>|false $records The dns_get_record() answer for DNS_AAAA.
+	 *
+	 * @return string[]|null The IPv6 addresses, or null when the lookup failed.
+	 */
+	private static function aaaa_addresses_from_records( $records ): ?array {
+		if ( ! is_array( $records ) ) {
+			return null;
+		}
+
+		$addresses = [];
+
+		foreach ( $records as $record ) {
+			if ( isset( $record['ipv6'] ) && is_string( $record['ipv6'] ) ) {
+				$addresses[] = $record['ipv6'];
+			}
+		}
+
+		return $addresses;
+	}
+
+	/**
+	 * Determines whether an IP address is publicly routable.
+	 *
+	 * Rejects private, reserved, loopback, and link-local ranges for both IPv4
+	 * and IPv6. Several IPv6 forms carry an IPv4 address inside them, and those
+	 * are unwrapped so the embedded IPv4 range is evaluated rather than trusted:
+	 * IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d), NAT64
+	 * (64:ff9b::/96) and 6to4 (2002::/16).
+	 *
+	 * Everything about IPv6 is decided on the packed bytes, and every IPv6 range
+	 * that is not publicly routable is listed explicitly below, because PHP's
+	 * FILTER_FLAG_NO_PRIV_RANGE and FILTER_FLAG_NO_RES_RANGE read the text rather
+	 * than the address. Two spellings of the same sixteen bytes get opposite
+	 * answers from them, and which spellings differ changes between PHP releases:
+	 * on PHP 8.3 the flags reject ::ffff:7f00:1 while allowing ::7f00:1,
+	 * 64:ff9b::7f00:1 and 2002:7f00:1::, and up to PHP 8.2 they skip their IPv6
+	 * range checks altogether for an address ending in a dotted quad, so
+	 * fd00::0.0.0.1 passed while fd00::1 did not. The flags are therefore not
+	 * trusted for IPv6 at all; they are left in place only for IPv4.
+	 *
+	 * Unwrapping only the dotted IPv4-mapped form previously let an author who
+	 * can upload files point filePath at a host whose AAAA record was one of the
+	 * other forms and have the server fetch an internal URL.
+	 *
+	 * @see https://github.com/wp-graphql/wp-graphql/security/advisories/GHSA-3j5r-mp5g-4wrw
+	 *
+	 * @param string $ip The IP address to check.
+	 */
+	private static function is_public_ip( string $ip ): bool {
+		// Validated before it is unpacked, so inet_pton() is never handed something
+		// it would emit a warning about. Fail closed either way: an address we
+		// cannot parse is not one we can vouch for.
+		if ( false === filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+			return false;
+		}
+
+		$packed = inet_pton( $ip );
+
+		if ( false === $packed ) {
+			return false;
+		}
+
+		if ( 16 === strlen( $packed ) ) {
+			$embedded = self::embedded_ipv4( $packed );
+
+			// An IPv6 form carrying an IPv4 address is judged on that address.
+			if ( null !== $embedded ) {
+				$ip     = $embedded;
+				$packed = inet_pton( $embedded );
+			} else {
+				// Every IPv6 range that is not publicly routable, listed here rather
+				// than left to the filter flags below. ::1/128 is loopback;
+				// fe80::/10 is link-local; fc00::/7 is unique-local; fec0::/10 is
+				// the deprecated site-local range, still routable inside a network;
+				// ff00::/8 is multicast; ::/128 is unspecified; 100::/64 is the
+				// discard-only range; 2001:db8::/32 is documentation.
+				//
+				// The first three are also rejected by the filter flags, but only
+				// when the address is written as hex groups. Up to PHP 8.2, and up
+				// to 8.3.20 and 8.4.26, the flags skip their IPv6 range checks
+				// entirely for an address whose text ends in a dotted quad, so
+				// `fd00::0.0.0.1` was judged public while `fd00::1`, the same
+				// sixteen bytes, was not. Matching on the packed bytes is spelling
+				// independent, which is the whole point of this function.
+				//
+				// 64:ff9b::/32 is reached only when the address was not unwrapped
+				// above, which means it is in the NAT64 range but not the
+				// well-known 64:ff9b::/96 translation prefix. That leaves the
+				// RFC 8215 local-use prefix 64:ff9b:1::/48, where the embedded
+				// IPv4 sits at a different offset for every permitted prefix
+				// length. Rather than decode each of those, the range is rejected:
+				// it exists for a network's own NAT64 translator, so a caller
+				// pointing us into it is pointing at that network. A host using
+				// the well-known prefix to reach a public address is unaffected,
+				// because it is unwrapped before this list is consulted.
+				foreach ( [ '::1/128', 'fe80::/10', 'fc00::/7', 'fec0::/10', 'ff00::/8', '::/128', '100::/64', '2001:db8::/32', '64:ff9b::/32' ] as $cidr ) {
+					if ( self::ip_in_cidr( (string) $packed, $cidr ) ) {
+						return false;
+					}
+				}
+			}
+		}
+
+		if ( ! filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) {
+			return false;
+		}
+
+		// FILTER_FLAG_NO_RES_RANGE misses several IPv4 blocks that are not
+		// publicly routable and can front internal services, so reject them
+		// explicitly: 100.64.0.0/10 (carrier-grade NAT, RFC 6598, used for EKS
+		// pod IPs and some metadata proxies), 192.0.0.0/24 (IETF protocol
+		// assignments), and 198.18.0.0/15 (benchmarking, RFC 2544).
+		if ( filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 ) ) {
+			foreach ( [ '100.64.0.0/10', '192.0.0.0/24', '198.18.0.0/15' ] as $cidr ) {
+				if ( self::ipv4_in_cidr( $ip, $cidr ) ) {
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Returns the IPv4 address carried inside an IPv6 address, if there is one.
+	 *
+	 * Four IPv6 forms embed an IPv4 address and route to it: IPv4-mapped
+	 * (::ffff:0:0/96), IPv4-compatible (::/96, deprecated but still resolvable),
+	 * NAT64 (64:ff9b::/96) and 6to4 (2002::/16, where the address sits in the
+	 * second through fifth bytes). Each is judged on the IPv4 address it targets.
+	 *
+	 * @param string $packed The address in its packed 16-byte form.
+	 *
+	 * @return string|null The embedded IPv4 address in dotted form, or null if there is none.
+	 */
+	private static function embedded_ipv4( string $packed ): ?string {
+		$prefixes = [
+			// Each entry pairs the prefix bytes that identify the form with the
+			// offset at which its embedded IPv4 address begins.
+			[ "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff", 12 ], // IPv4-mapped.
+			[ "\x00\x64\xff\x9b\x00\x00\x00\x00\x00\x00\x00\x00", 12 ], // NAT64.
+			[ "\x20\x02", 2 ], // 6to4.
+		];
+
+		foreach ( $prefixes as [ $prefix, $offset ] ) {
+			if ( 0 === strncmp( $packed, $prefix, strlen( $prefix ) ) ) {
+				return inet_ntop( substr( $packed, $offset, 4 ) ) ?: null;
+			}
+		}
+
+		// ::/96 IPv4-compatible. The all-zero prefix also covers :: and ::1, so
+		// only treat it as an embedded address when the low 32 bits are not 0 or 1.
+		if ( 0 === strncmp( $packed, str_repeat( "\x00", 12 ), 12 ) ) {
+			$low = substr( $packed, 12, 4 );
+			if ( "\x00\x00\x00\x00" !== $low && "\x00\x00\x00\x01" !== $low ) {
+				return inet_ntop( $low ) ?: null;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Whether a packed IP address falls inside a CIDR range.
+	 *
+	 * Works on the packed form so it handles IPv6 as well as IPv4, comparing
+	 * whole bytes and then the remaining bits of the final partial byte.
+	 *
+	 * @param string $packed The address in its packed form.
+	 * @param string $cidr   The range, for example `fec0::/10`.
+	 */
+	private static function ip_in_cidr( string $packed, string $cidr ): bool {
+		[ $subnet, $prefix ] = explode( '/', $cidr );
+
+		// The ranges are hardcoded above, so this is a guard against a typo rather
+		// than against input. Validated first so inet_pton() cannot warn, and a
+		// range that does not parse matches nothing.
+		if ( false === filter_var( $subnet, FILTER_VALIDATE_IP ) ) {
+			return false;
+		}
+
+		$subnet_packed = inet_pton( $subnet );
+
+		if ( false === $subnet_packed || strlen( $subnet_packed ) !== strlen( $packed ) ) {
+			return false;
+		}
+
+		$bits        = (int) $prefix;
+		$whole_bytes = intdiv( $bits, 8 );
+		$spare_bits  = $bits % 8;
+
+		if ( $whole_bytes > 0 && 0 !== strncmp( $packed, $subnet_packed, $whole_bytes ) ) {
+			return false;
+		}
+
+		if ( 0 === $spare_bits ) {
+			return true;
+		}
+
+		$mask = ~( ( 1 << ( 8 - $spare_bits ) ) - 1 ) & 0xff;
+
+		return ( ord( $packed[ $whole_bytes ] ) & $mask ) === ( ord( $subnet_packed[ $whole_bytes ] ) & $mask );
+	}
+
+	/**
+	 * Whether a dotted IPv4 address falls inside a CIDR range.
+	 *
+	 * Compares the two addresses as 32-bit integers under the prefix mask. Used
+	 * for the IPv4 ranges PHP's filter flags do not reject on their own.
+	 *
+	 * @param string $ip   The IPv4 address in dotted form.
+	 * @param string $cidr The range, for example `100.64.0.0/10`.
+	 */
+	private static function ipv4_in_cidr( string $ip, string $cidr ): bool {
+		[ $subnet, $prefix ] = explode( '/', $cidr );
+
+		$ip_long     = ip2long( $ip );
+		$subnet_long = ip2long( $subnet );
+
+		if ( false === $ip_long || false === $subnet_long ) {
+			return false;
+		}
+
+		$mask = -1 << ( 32 - (int) $prefix );
+
+		return ( $ip_long & $mask ) === ( $subnet_long & $mask );
 	}
 }

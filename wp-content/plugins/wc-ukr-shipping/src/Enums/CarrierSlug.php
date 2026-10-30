@@ -14,4 +14,7 @@ final class CarrierSlug
     public const MEEST = 'meest';
     public const DHL_API = 'dhl_api';
     public const POST_NORD = 'post_nord';
+    public const INPOST = 'inpost';
+    public const GLS = 'gls';
+    public const DHL_EXPRESS = 'dhl_express';
 }

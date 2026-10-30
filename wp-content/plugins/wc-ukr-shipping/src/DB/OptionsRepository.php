@@ -36,12 +36,14 @@ class OptionsRepository
                 CarrierSlug::NOVA_GLOBAL,
             ],
             'wcus_rates_convert_currency' => 0,
+            'wcus_google_maps_api_key' => '',
 
             // Nova Poshta
             'wc_ukr_shipping_address_shipping' => 1,
             'wcus_show_poshtomats' => 1,
             'wcus_np_use_online_directory' => 0,
             'wcus_ttn_global_params_default' => 0,
+            'wcus_np_use_legacy_label_form' => 0,
 
             // Ukrposhta
             'wcus_ukrposhta_service_type' => 'ukrposhta_standard',
@@ -57,9 +59,6 @@ class OptionsRepository
             // Rozetka delivery
             'wcus_rozetka_fixed_cost' => 0,
             'wcus_rozetka_cost_view_only' => 0,
-
-            // SmartyParcel
-            'wcus_use_smartyparcel_locator' => 0,
         ];
 
         return get_option($key, isset($defaults[$key]) ? $defaults[$key] : null);

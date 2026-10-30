@@ -11,7 +11,7 @@ class WCUSHelper
     /**
      * @param \WC_Order $order
      *
-     * @return \WC_Order_Item_Shipping
+     * @return \WC_Order_Item_Shipping|null
      */
     public static function getOrderShippingMethod($order)
     {
@@ -51,6 +51,42 @@ class WCUSHelper
         $cost = (float)$shippingMethod->get_meta(WCUS_SHIPPING_META_VIEW_COST);
 
         return $cost > 0 ? $cost : null;
+    }
+
+    /**
+     * @return string[]
+     */
+    public static function getPluginShippingMethodIds(): array
+    {
+        return [
+            WC_UKR_SHIPPING_NP_SHIPPING_NAME,
+            WCUS_SHIPPING_METHOD_UKRPOSHTA,
+            WCUS_SHIPPING_METHOD_UKRPOSHTA_ADDRESS,
+            WCUS_SHIPPING_METHOD_NOVA_POST,
+            WCUS_SHIPPING_METHOD_NOVA_POST_ADDRESS,
+            WCUS_SHIPPING_METHOD_ROZETKA,
+            WCUS_SHIPPING_METHOD_MEEST,
+            WCUS_SHIPPING_METHOD_MEEST_ADDRESS,
+            WCUS_SHIPPING_METHOD_NOVA_GLOBAL_ADDRESS,
+            WCUS_SHIPPING_METHOD_POST_NORD,
+            WCUS_SHIPPING_METHOD_POST_NORD_ADDRESS,
+            WCUS_SHIPPING_METHOD_INPOST,
+            WCUS_SHIPPING_METHOD_INPOST_ADDRESS,
+            WCUS_SHIPPING_METHOD_GLS,
+            WCUS_SHIPPING_METHOD_GLS_ADDRESS,
+            WCUS_SHIPPING_METHOD_DHL_EXPRESS_ADDRESS,
+        ];
+    }
+
+    /**
+     * @param \WC_Order $order
+     */
+    public static function orderHasPluginShippingMethod($order): bool
+    {
+        $shippingMethod = self::getOrderShippingMethod($order);
+
+        return $shippingMethod !== null
+            && in_array($shippingMethod->get_method_id(), self::getPluginShippingMethodIds(), true);
     }
 
     public static function hasChosenShippingMethodInstance(\WC_Shipping_Method $instance): bool
@@ -128,6 +164,20 @@ class WCUSHelper
         $option = json_decode($option, true);
 
         return array_replace_recursive($default, empty($option) ? [] : $option);
+    }
+
+    public static function getCheckoutPostData(): array
+    {
+        $action = $_GET['wc-ajax'] ?? '';
+        if ($action === 'update_order_review') {
+            parse_str(wp_unslash($_POST['post_data'] ?? ''), $data);
+            return wc_clean($data);
+        }
+        if ($action === 'checkout') {
+            return wc_clean(wp_unslash($_POST));
+        }
+
+        return [];
     }
 
     public static function getCheckoutFieldGroup(array $postData): string
@@ -514,5 +564,10 @@ class WCUSHelper
     public static function isCodPaymentMethod(string $paymentMethod): bool
     {
         return $paymentMethod !== '' && $paymentMethod === self::getCodPaymentMethod();
+    }
+
+    public static function currentUserCanManageStore(): bool
+    {
+        return current_user_can('manage_woocommerce') || current_user_can('manage_options');
     }
 }

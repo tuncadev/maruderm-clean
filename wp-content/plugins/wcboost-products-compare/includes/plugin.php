@@ -158,6 +158,8 @@ final class Plugin {
 
 		add_filter( 'woocommerce_get_compare_page_id', [ $this, 'compare_page_id' ] );
 
+		add_filter( 'display_post_states', [ $this, 'compare_page_state' ], 10, 2 );
+
 		add_action( 'wp_login', [ $this, 'user_logged_in' ], 10, 2 );
 	}
 
@@ -218,6 +220,22 @@ final class Plugin {
 		$page_id = apply_filters( 'wpml_object_id', $page_id, 'page', false, null );
 
 		return $page_id;
+	}
+
+	/**
+	 * Add the "Compare Page" post state to the compare page in the admin pages list.
+	 *
+	 * @param array    $post_states An array of post display states.
+	 * @param \WP_Post $post        The current post object.
+	 *
+	 * @return array
+	 */
+	public function compare_page_state( $post_states, $post ) {
+		if ( wc_get_page_id( 'compare' ) === $post->ID ) {
+			$post_states['wcboost_page_for_compare'] = __( 'Compare Page', 'wcboost-products-compare' );
+		}
+
+		return $post_states;
 	}
 
 	/**

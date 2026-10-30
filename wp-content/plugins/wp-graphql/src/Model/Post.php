@@ -82,6 +82,14 @@ use WP_Post;
  * @extends \WPGraphQL\Model\Model<\WP_Post>
  */
 class Post extends Model {
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @var string
+	 */
+	protected static $global_id_type = 'post';
+
 	/**
 	 * Store the global post to reset during model tear down
 	 *
@@ -267,12 +275,17 @@ class Post extends Model {
 		}
 
 		switch ( $this->data->post_status ) {
-			case 'trash':
-				$cap = isset( $this->post_type_object->cap->edit_posts ) ? $this->post_type_object->cap->edit_posts : 'edit_posts';
-				break;
+			/**
+			 * Content in a status the site does not publish belongs to whoever wrote it. Being
+			 * able to edit posts is enough to be told the node exists, it is not enough to read
+			 * someone else's. The owner is exempt from this before the capability is consulted.
+			 *
+			 * @see \WPGraphQL\Model\Model::get_visibility()
+			 */
 			case 'draft':
 			case 'future':
 			case 'pending':
+			case 'trash':
 				$cap = isset( $this->post_type_object->cap->edit_others_posts ) ? $this->post_type_object->cap->edit_others_posts : 'edit_others_posts';
 				break;
 			default:
@@ -582,7 +595,7 @@ class Post extends Model {
 					return ! empty( $this->data->post_password );
 				},
 				'id'                        => function () {
-					return ! empty( $this->data->post_type && ! empty( $this->databaseId ) ) ? Relay::toGlobalId( 'post', (string) $this->databaseId ) : null;
+					return ! empty( $this->data->post_type && ! empty( $this->databaseId ) ) ? self::to_global_id( (string) $this->databaseId ) : null;
 				},
 				'isFrontPage'               => function () {
 					if ( 'page' !== $this->data->post_type || 'page' !== get_option( 'show_on_front' ) ) {

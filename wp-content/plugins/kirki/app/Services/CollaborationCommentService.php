@@ -18,6 +18,8 @@ use Kirki\Framework\Database\Query\QueryBuilder;
 use Kirki\Framework\Exceptions\NotFoundException;
 use Throwable;
 
+use function Kirki\Framework\user;
+
 /**
  * Business logic for canvas/page collaboration comments.
  *
@@ -31,6 +33,28 @@ class CollaborationCommentService
     public function __construct(CollaborationService $collaboration_service)
     {
         $this->collaboration_service = $collaboration_service;
+    }
+
+    /**
+     * Whether the current user may manage (resolve/delete) a comment: its
+     * author, or a user with an editor/administrator role. Optionally also
+     * checks the comment belongs to the given post.
+     *
+     * @param int|null $comment_id
+     * @param int|null $post_id
+     * @return bool
+     */
+    public function can_manage_comment(?int $comment_id, ?int $post_id = null): bool
+    {
+        $comment = CollaborationComment::find($comment_id);
+
+        if (!$comment || ($post_id && $comment->post_id !== $post_id)) {
+            return false;
+        }
+
+        $is_author = $comment->user_id === user()->get_id();
+
+        return $is_author || user()->has_builder_access();
     }
 
     /**
@@ -280,9 +304,17 @@ class CollaborationCommentService
     {
         $roles = Role::get_roles_by_levels([
             AccessLevels::FULL_ACCESS,
+            AccessLevels::EDITOR_ACCESS,
             AccessLevels::CONTENT_ACCESS,
             AccessLevels::VIEW_ACCESS,
         ]);
+
+        $search_columns = ['user_login', 'user_nicename', 'display_name'];
+
+        // Searching by email lets anyone guess addresses one character at a time.
+        if (current_user_can('list_users')) {
+            $search_columns[] = 'user_email';
+        }
 
         return get_users([
             'role__in' => $roles,
@@ -290,7 +322,7 @@ class CollaborationCommentService
             'order' => 'ASC',
             'number' => $limit,
             'search' => '*' . $query . '*',
-            'search_columns' => ['user_login', 'user_nicename', 'display_name', 'user_email'],
+            'search_columns' => $search_columns,
         ]); // @todo: Update this if we plan to use our own User model to handle user related query
     }
 }

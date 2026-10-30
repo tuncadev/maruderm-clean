@@ -49,7 +49,7 @@ final class CarrierCatalog
         $definitions = [
             new CarrierDefinition(
                 CarrierSlug::NOVA_POSHTA,
-                'Nova Poshta (Ukraine)',
+                'Nova Poshta',
                 'nova-poshta-icon.png',
                 [
                     CarrierFeature::PICKUP_POINTS,
@@ -59,11 +59,6 @@ final class CarrierCatalog
                     CarrierFeature::TRACKING,
                 ],
                 [
-                    new CarrierOptionGroup(
-                        __('Pickup points', 'wc-ukr-shipping'),
-                        [],
-                        CarrierOptionGroup::WIDGET_NP_WAREHOUSE_LOADER
-                    ),
                     new CarrierOptionGroup(__('Checkout', 'wc-ukr-shipping'), [
                         CarrierOptionField::select(
                             'wc_ukr_shipping_np_lang',
@@ -85,7 +80,53 @@ final class CarrierCatalog
                             'wcus_ttn_global_params_default',
                             __('Global params as default', 'wc-ukr-shipping')
                         ),
+                        CarrierOptionField::switcher(
+                            'wcus_np_use_legacy_label_form',
+                            __('Use legacy shipping label form', 'wc-ukr-shipping'),
+                            __('If enabled, the plugin will use the old Nova Poshta shipping label form instead of the new one', 'wc-ukr-shipping')
+                        ),
                     ]),
+                ]
+            ),
+            new CarrierDefinition(
+                CarrierSlug::POST_NORD,
+                'PostNord',
+                'postnord-icon.png',
+                [
+                    CarrierFeature::PICKUP_POINTS,
+                    CarrierFeature::ADDRESS_DELIVERY,
+                    CarrierFeature::TRACKING,
+                ]
+            ),
+            new CarrierDefinition(
+                CarrierSlug::INPOST,
+                'InPost',
+                'inpost-icon.png',
+                [
+                    CarrierFeature::PICKUP_POINTS,
+                    CarrierFeature::ADDRESS_DELIVERY,
+                    CarrierFeature::TRACKING,
+                ]
+            ),
+            new CarrierDefinition(
+                CarrierSlug::GLS,
+                'GLS',
+                'gls-icon.png',
+                [
+                    CarrierFeature::PICKUP_POINTS,
+                    CarrierFeature::ADDRESS_DELIVERY,
+                    CarrierFeature::TRACKING,
+                ]
+            ),
+            new CarrierDefinition(
+                CarrierSlug::DHL_EXPRESS,
+                'DHL Express',
+                'dhl-icon.png',
+                [
+                    CarrierFeature::ADDRESS_DELIVERY,
+                    CarrierFeature::RATE_CALCULATION,
+                    CarrierFeature::SHIPPING_LABELS,
+                    CarrierFeature::TRACKING,
                 ]
             ),
             new CarrierDefinition(
@@ -98,20 +139,11 @@ final class CarrierCatalog
                     CarrierFeature::RATE_CALCULATION,
                     CarrierFeature::SHIPPING_LABELS,
                     CarrierFeature::TRACKING,
-                ],
-                [
-                    new CarrierOptionGroup(__('Pickup points', 'wc-ukr-shipping'), [
-                        CarrierOptionField::text(
-                            'wcus_ukrposhta_bearer_ecom',
-                            __('Bearer eCom token of Ukrposhta', 'wc-ukr-shipping'),
-                            __('Bearer eCom token is required to search for warehouses across Ukraine.', 'wc-ukr-shipping')
-                        ),
-                    ]),
                 ]
             ),
             new CarrierDefinition(
                 CarrierSlug::ROZETKA_DELIVERY,
-                'Rozetka Delivery (Ukraine)',
+                'Rozetka Delivery',
                 'rozetka-icon.png',
                 [
                     CarrierFeature::PICKUP_POINTS,
@@ -129,15 +161,6 @@ final class CarrierCatalog
                     CarrierFeature::RATE_CALCULATION,
                     CarrierFeature::SHIPPING_LABELS,
                     CarrierFeature::TRACKING,
-                ],
-                [
-                    new CarrierOptionGroup(__('Pickup points', 'wc-ukr-shipping'), [
-                        CarrierOptionField::text(
-                            'wcus_nova_post_api_key',
-                            __('API Key of Nova Post', 'wc-ukr-shipping'),
-                            __('API key is required to search for warehouses and PUDO across Europe', 'wc-ukr-shipping')
-                        ),
-                    ]),
                 ]
             ),
             new CarrierDefinition(
@@ -162,27 +185,7 @@ final class CarrierCatalog
                     CarrierFeature::RATE_CALCULATION,
                     CarrierFeature::SHIPPING_LABELS,
                     CarrierFeature::TRACKING,
-                ],
-                [
-                    new CarrierOptionGroup(__('Pickup points', 'wc-ukr-shipping'), [
-                        CarrierOptionField::text(
-                            'wcus_meest_api_token',
-                            __('API Token of Meest Post', 'wc-ukr-shipping'),
-                            __('API token is required to search for warehouses and PUDO of Meest Post', 'wc-ukr-shipping')
-                        ),
-                    ]),
                 ]
-            ),
-            new CarrierDefinition(
-                CarrierSlug::POST_NORD,
-                'PostNord',
-                'postnord-icon.png',
-                [
-                    CarrierFeature::PICKUP_POINTS,
-                    CarrierFeature::ADDRESS_DELIVERY,
-                    CarrierFeature::TRACKING,
-                ],
-                requireStoreConnection: true
             ),
         ];
 

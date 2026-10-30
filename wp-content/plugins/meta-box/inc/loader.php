@@ -7,7 +7,7 @@
 class RWMB_Loader {
 	protected function constants() {
 		// Script version, used to add version for scripts and styles.
-		define( 'RWMB_VER', '5.14.1' );
+		define( 'RWMB_VER', '5.15.3' );
 
 		list( $path, $url ) = self::get_path( dirname( __DIR__ ) );
 
@@ -122,6 +122,7 @@ class RWMB_Loader {
 		new \MetaBox\Integrations\Bricks();
 		new \MetaBox\Integrations\Elementor();
 		new \MetaBox\Integrations\Oxygen();
+		new \MetaBox\Integrations\WooCommerce\HPOS\Manager();
 
 		if ( is_admin() ) {
 			new \MetaBox\Dashboard\Dashboard( $update_checker, $update_option );

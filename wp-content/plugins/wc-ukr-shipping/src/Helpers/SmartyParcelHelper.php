@@ -49,12 +49,15 @@ final class SmartyParcelHelper
             case WCUS_SHIPPING_METHOD_ROZETKA:
                 return CarrierSlug::ROZETKA_DELIVERY;
             case WCUS_SHIPPING_METHOD_NOVA_POST:
+            case WCUS_SHIPPING_METHOD_NOVA_POST_ADDRESS:
                 return CarrierSlug::NOVA_POST;
             case WCUS_SHIPPING_METHOD_NOVA_GLOBAL_ADDRESS:
                 return CarrierSlug::NOVA_GLOBAL;
             case WCUS_SHIPPING_METHOD_MEEST:
             case WCUS_SHIPPING_METHOD_MEEST_ADDRESS:
                     return CarrierSlug::MEEST;
+            case WCUS_SHIPPING_METHOD_DHL_EXPRESS_ADDRESS:
+                return CarrierSlug::DHL_EXPRESS;
         }
 
         return null;

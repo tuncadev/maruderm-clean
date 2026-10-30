@@ -2,9 +2,9 @@
 Contributors: woobewoo
 Donate link: https://woobewoo.com/product/woocommerce-filter/
 Tags: product filter, WooCommerce product filter, shop filter, e-commerce filter, WooCommerce filter
-Requires at least: 3.4.0
-Tested up to: 6.9
-Stable tag: 3.1.6
+Requires at least: 5.0
+Tested up to: 7.1
+Stable tag: 3.4.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -17,16 +17,16 @@ It's fully customizable and 100% compatible with Elementor, giving you full cont
 
 = WooCommerce Product Filter Key Features =
 
-**[Comprehensive Filtering](https://woobewoo.com/feature/filters-by-price-price-range-sort-categories-tags-and-attributes?utm_source=wordpress&utm_medium=criteria&utm_campaign=filter "Comprehensive Filtering")**
+**Comprehensive Filtering**
 let customers filter products by: Price, Price range, Categories, Tags, Author, Featured, On Sale, In Stock, Rating, Search by text**, Attribute filters.
 
 **[Flexible Display Options](https://woobewoo.com/plugins/woocommerce-filter/?utm_source=wordpress&utm_medium=description&utm_campaign=filter "Main example")**
 present the filters in various formats to suit your storefront's design and user preferences. Options include: radio button list (single select) dropdown (single select), checkbox list (multi-select)** and icons** for attribute filters (colour, size, rating).
 
-**[AJAX live search](https://woobewoo.com/feature/ajax-live-search?utm_source=wordpress&utm_medium=ajax&utm_campaign=filter "AJAX live search")**
+**AJAX live search**
 Enable instant results without page reloads for a faster shopping  with AJAX live search. AJAX search provides instant filtering results without the need to reload the page. This feature can be configured to activate immediately after a user selects their desired filter options and clicks the filter button, making product searches faster and more intuitive.
 
-**[Elementor Integration](https://woobewoo.com/documentation/elementor-compatibility/ "Elementor Compatibility")**
+**[Elementor Integration](https://woobewoo.com/documentation/compatibility-with-elementor-addons/ "Elementor Compatibility")**
 WooCommerce Product Filter compatible with Elementor. Seamlessly create and customize filters using Elementor’s interface.
 All features of the WooCommerce Product Filter by WBW are accessible within the Elementor tab, providing a streamlined workflow for page building.
 
@@ -44,7 +44,7 @@ With Live Preview, the results will appear in the panel right at the moment you 
 **Variety of options for sorting products**
 The product search plugin for WooCommerce allows sorting your products by popularity, rating, price, newness, alphabetical ascender, or descender.
 
-**[Create new product filters in a few clicks](https://woobewoo.com/feature/customize-and-set-up?utm_source=wordpress&utm_medium=easytosetup&utm_campaign=filter "Easy to customize and set up")**
+**[Create new product filters in a few clicks](https://woobewoo.com/documentation/create-your-first-product-filter/?utm_source=wordpress&utm_medium=easytosetup&utm_campaign=filter "Easy to customize and set up")**
 Easy to customize and set up. Just add a filter to every page using a widget or shortcodes.
 
 **[Price filter design](https://woobewoo.com/documentation/woocommerce-filter-main-settings/#a "Price filter")**
@@ -56,7 +56,7 @@ Adjust them manually and specify the exact value of every step as well.
 **[Show Count](https://woobewoo.com/documentation/show-count-option/ "Show Count") and Recount products by selected filter**
 Recount the products by selected filters and display the exact number of products matching the filter results.
 
-**[Fully responsive](https://woobewoo.com/feature/looks-and-works-great-on-all-devices?utm_source=wordpress&utm_medium=responsive&utm_campaign=filter "Looks and works great on all devices")**
+**Fully responsive**
 The filter looks and works properly on different devices particularly mobile phones and tablets as well as desktops and laptops.
 
 = Support and suggestions for WooCommerce Product Filter Plugin =
@@ -117,7 +117,7 @@ Depending on the type and specificity of the filter, you can configure:
 * Show search and more.
 
 = How to add product filter to the store? =
-After creating the filter you can [add a filer it in 2 ways](https://woobewoo.com/documentation/how-to-add-woocommerce-product-filter-to-shop?utm_source=wordpress&utm_medium=addfiltertothestore&utm_campaign=filter "How to add WooCommerce product filter"): with shortcode and PHP code ( you can find them under the settings tab) or add WBW Product Filter widget.
+After creating the filter you can [add a filer it in 2 ways](https://woobewoo.com/documentation/how-to-add-woocommerce-product-filter-to-shop/?utm_source=wordpress&utm_medium=addfiltertothestore&utm_campaign=filter "How to add WooCommerce product filter"): with shortcode and PHP code ( you can find them under the settings tab) or add WBW Product Filter widget.
 
 * **Input shortcode**
 Copy Shortcode and paste it to your website content. Product Filter plugin will display the filter you created on the appropriate post/page using settings you tuned in this filter.
@@ -135,7 +135,7 @@ WooCommerce Product Filter is fully compatible and responsive! A plugin is worki
 = Why do I need a product filter? =
 On the standard site, customers have to scroll a lot of pages and links to find a product. It is an exhausted and time-consuming process, and there is where the product filtering comes. This feature allows users to find their route to a product, tuning different characteristics.
 
-You can read about [How to make the filtering works in the best way](https://woobewoo.com/blog/complete-guide-to-product-filtering-and-how-to-use-it-with-woobewoo-plugin?utm_source=wordpress&utm_medium=tipforsettings&utm_campaign=filter "How to make the filtering works in the best way")
+You can read about [How to make the filtering works in the best way](https://woobewoo.com/blog/complete-guide-to-product-filtering-and-how-to-use-it-with-woobewoo-plugin/?utm_source=wordpress&utm_medium=tipforsettings&utm_campaign=filter "How to make the filtering works in the best way")
 and find the tips Where to place a filter bar, how to display filters, how to present the most relative filters and not overload, customers.
 
 = My WooCommerce Product Filter plugin is not working? =
@@ -143,7 +143,7 @@ If you have problems with the work of plugin or something is not working as it s
 * Test the plugin with a WordPress default theme, to be sure that the error is not caused by the theme you are currently using.
 * Deactivate all plugins you are using and check if the problem is still occurring.
 * Ensure that plugin version, theme version, and WordPress are updated and the problem has not already been solved in a later plugin update.
-If none of this advice helps you, contact us via [support form on our website](https://woobewoo.com/contact-us?utm_source=wordpress&utm_medium=contactus&utm_campaign=wooproducttable "Contact us")and describe your problem.
+If none of this advice helps you, contact us via [support form on our website](https://woobewoo.com/contact-us/?utm_source=wordpress&utm_medium=contactus&utm_campaign=wooproducttable "Contact us")and describe your problem.
 
 = WooCommerce Product Filter plugin is not available in my language. What shall I do? =
 You may help us translate the plugin into your language and get the PRO version of the plugin for free as soon as it is released. If this method seems to be too complicated, please send us a request and we will let you know as soon as the WBW Filter plugin will be available in your localization.
@@ -151,15 +151,116 @@ You may help us translate the plugin into your language and get the PRO version 
 = Where do I report security bugs found in this plugin? =
 Please report security bugs found in the source code of the plugin through the [Patchstack Vulnerability Disclosure Program](https://patchstack.com/database/vdp/9e5fbdb8-8978-4dfd-b6cd-a768233271db). The Patchstack team will assist you with verification, CVE assignment, and notify the developers of this plugin.
 
+= External Services =
+This plugin connects to an external server provided by WooBewoo (woobewoo.com) to handle the following admin-side forms. No data is ever sent automatically — these requests only occur when an administrator explicitly submits one of the forms below from within the WordPress admin panel.
+
+**Contact Us form:** Sends the administrator's name, email address, subject, message, site URL, and plugin version to woobewoo.com.
+**Subscribe form:** Sends the administrator's email address and site URL to woobewoo.com.
+**Rating form:** Sends the administrator's email address, rating score, feedback message, and site URL to woobewoo.com.
+
+[Terms of Service](https://woobewoo.com/terms-conditions/) | [Privacy Policy](https://woobewoo.com/privacy-policy/)
+
+This plugin may communicate with the following third-party services:
+
+* **Google Fonts** (https://fonts.googleapis.com) — Loaded only when a Google Font is explicitly selected in the plugin's design settings. No data is sent to Google; the request is a standard CSS font-stylesheet fetch. [Google Privacy Policy](https://policies.google.com/privacy).
+
 == Changelog ==
 
-= 3.1.6 - 09/04/2026 =
-* Fix - Reverted to 3.1.3 due to stability issues introduced in 3.1.4.
+= 3.4.7 - 20/10/2026 =
+* Fix - Security - Improved output escaping and AJAX response handling in the frontend filter request.
+* Fix - Security - Fixed an unauthenticated information disclosure vulnerability in the frontend product query.
+* Fix - Security - Fixed an SQL injection vulnerability in product filters.
+* Fix - Improved temporary table creation and SQL query handling.
+* Fix - Fixed filter parameters not being removed from the URL when clearing filters.
+* Fix - Fixed the default multi-select list spacing.
+* Dev - Added `JSON_HEX_TAG`, `JSON_HEX_AMP`, `JSON_HEX_APOS` and `JSON_HEX_QUOT` flags to `WooBeWoo_PF_Response::ajaxExec()`.
+* WC tested up to: 11.2.
 
-= 3.1.5 - 09/04/2026 =
-* Dev - Standards.
+= 3.4.6 - 06/10/2026 =
+* Fix - Fixed PRO "Content" options (selected filters, category slugs in URL, synchronization, scroll, one filter open, view more) being reset on save.
+* Fix - Fixed `[wpf-selected-filters]` shortcode displaying nothing.
+* Fix - Fixed AJAX filtering error and lost filter blocks when a filter setting contains a quote or backslash.
+* Fix - Fixed empty product grid on filtered categories in "Subcategories" display mode.
+* Fix - Fixed filtering not working when the page URL contains "thrive" or "_preview".
+* Fix - Fixed missing PRO styles and Google fonts when the Free and PRO versions differ.
+* Fix - Fixed PRO modules staying disabled after an update on licensed sites.
+* Fix - Fixed full re-index not recalculating the value counts.
+* Fix - Fixed indexing staying locked for 20 minutes after a failed run.
+* Fix - WPML/Polylang - Filter strings are no longer registered on every page view.
+* Fix - WPML/Polylang - Fixed filter labels showing the translation of another label.
+* Fix - Custom CSS/JS - Fixed HTML inside strings being removed.
+* Fix - Security - Escaped "No products found" text.
+* Fix - Security - Restricted product query arguments sent from the browser.
+* Fix - SVG icons not displaying correctly in filter items.
+* Fix - Fixed the default multi-select checkbox style.
+* Dev - Added notice when the PRO version is not compatible.
 
-= 3.1.4 - 30/03/2026 =
+= 3.4.5 - 21/09/2026 =
+* Fix - Fixed checkbox checked state style issue.
+* Dev - Removed `!important` from button styles.
+
+= 3.4.4 - 09/09/2026 =
+* Fix - Fixed fatal error when term data is returned as an object.
+
+= 3.4.3 - 08/09/2026 =
+* Fix - Filter - Appearance - Blocks - Fixed checkbox border issue.
+* Fix - Fixed 404 error when paginating filtered results with multiple values.
+* Fix - Security - Fixed potential JavaScript injection through the filter ID parameter.
+* Fix - Fixed "Filter" and "Clear" text translation.
+* Dev - Security - Escaped custom CSS output.
+* WC tested up to: 11.1.
+
+= 3.4.2 - 01/09/2026 =
+* Fix - Fixed fatal error caused by the missing `class-woobewoo-pf-mod-installer.php` file.
+
+= 3.4.1 - 01/09/2026 =
+* Dev - Renamed AJAX object.
+
+= 3.4.0 - 31/08/2026 =
+* Dev - Updated checkbox border color.
+* Dev - Fixed "Filter" text translation.
+* Dev - Security - Escaped shortcode output.
+* Dev - Prefixed PHP class names with `WooBeWoo_PF_`.
+* Dev - Prefixed class file names with `class-woobewoo-pf-`.
+* Dev - Code refactoring.
+* Tested up to: 7.1.
+
+= 3.3.1 - 13/08/2026 =
+* Fix - Fixed WPML translation issues.
+* Dev - Fixed Plugin Check OutputNotEscaped warnings.
+
+= 3.3.0 - 12/08/2026 =
+* Fix - Fixed subcategories filter bug on page load.
+* Fix - Fixed Brizy builder pagination reset issue.
+* Fix - "Creation of dynamic property is deprecated" notice fixed.
+* Fix - Fixed attribute filter selection issue.
+* Fix - Fixed admin notice dismiss permissions.
+* Dev - Replaced outdated library `chosen` with `tom-select`.
+* Dev - Removed Mobile Detect library and replaced it with `wp_is_mobile()`.
+* Dev - Removed promo, pages, mail modules from the plugin.
+* Dev - Added plugin prefix to CSS/JavaScript handles, AJAX action/object.
+* Dev - Improved coding standards and code cleaned up.
+* Dev - Code refactoring.
+* WC tested up to: 11.0.
+
+= 3.1.8 - 01/06/2026 =
+* Fix - Fixed filter not working with Brizy products widget.
+* Fix - Fixed Brizy editor shortcode render issue.
+* Fix - Security - Fixed SQL injection vulnerability.
+* Fix - Fixed collapse toggle icon rendering.
+* Fix - Fixed filtered page results issue.
+* Fix - Fixed brand attribute filter detection bug.
+* Fix - Fixed multi-site permission bug.
+* Fix - Fixed "save statistics" permission error.
+* Fix - Resolved SQL `IN()` clause issue caused by missing quotes in color taxonomy list.
+* Fix - Fixed Thrive Editor loading issue.
+* Fix - Added support for all WooCommerce product shortcodes to resolve AJAX pagination issues.
+* Dev - Added keyboard accessibility support for filters.
+* Dev - Improved coding standards and code cleaned up.
+* WC tested up to: 10.8.
+* Tested up to: 7.0.
+
+= 3.1.7 - 22/04/2026 =
 * Dev - Block component created for page create so that admin can select filtering.
 * Dev - Stock status default checkbox selected.
 * Dev - Exclude ID option added as a dropdown.
@@ -172,6 +273,13 @@ Please report security bugs found in the source code of the plugin through the [
 * Dev - During filter creation, filter options gray out and display "Added to Filter" text once selected.
 * Dev - Slug-wise filtering option now enabled from settings.
 * Dev - Radio and checkbox design and icons updated.
+* WC tested up to: 10.7.
+
+= 3.1.6 - 09/04/2026 =
+* Fix - Reverted to v3.1.3 due to stability issues introduced in v3.1.4.
+
+= 3.1.5 - 09/04/2026 =
+* Dev - Coding standards improved.
 
 = 3.1.3 - 20/03/2026 =
 * Fix - Security - SQL injection vulnerability fixed.
@@ -227,3 +335,8 @@ Please report security bugs found in the source code of the plugin through the [
 * Dev - Coding standards improved.
 
 [See changelog for all versions](https://plugins.svn.wordpress.org/woo-product-filter/trunk/changelog.txt).
+
+== Upgrade Notice ==
+
+= 1.0.0 =
+This is the first release of the plugin.

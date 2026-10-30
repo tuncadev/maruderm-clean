@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInitb0af73d1d5c271c508f976c6cfe2cade
+class ComposerStaticInit6a14378ab276a946136982f450fb5ab9
 {
     public static $prefixLengthsPsr4 = array (
         'W' =>
@@ -281,13 +281,21 @@ class ComposerStaticInitb0af73d1d5c271c508f976c6cfe2cade
         'WPGraphQL\\Admin\\Extensions\\Extensions' => __DIR__ . '/../..' . '/src/Admin/Extensions/Extensions.php',
         'WPGraphQL\\Admin\\Extensions\\Registry' => __DIR__ . '/../..' . '/src/Admin/Extensions/Registry.php',
         'WPGraphQL\\Admin\\GraphiQL\\GraphiQL' => __DIR__ . '/../..' . '/src/Admin/GraphiQL/GraphiQL.php',
+        'WPGraphQL\\Admin\\SettingsReview\\AdminPage' => __DIR__ . '/../..' . '/src/Admin/SettingsReview/AdminPage.php',
+        'WPGraphQL\\Admin\\SettingsReview\\FieldFactory' => __DIR__ . '/../..' . '/src/Admin/SettingsReview/FieldFactory.php',
+        'WPGraphQL\\Admin\\SettingsReview\\RestController' => __DIR__ . '/../..' . '/src/Admin/SettingsReview/RestController.php',
+        'WPGraphQL\\Admin\\SettingsReview\\ReviewState' => __DIR__ . '/../..' . '/src/Admin/SettingsReview/ReviewState.php',
+        'WPGraphQL\\Admin\\SettingsReview\\SettingsReview' => __DIR__ . '/../..' . '/src/Admin/SettingsReview/SettingsReview.php',
+        'WPGraphQL\\Admin\\SettingsReview\\StepRegistry' => __DIR__ . '/../..' . '/src/Admin/SettingsReview/StepRegistry.php',
         'WPGraphQL\\Admin\\Settings\\Settings' => __DIR__ . '/../..' . '/src/Admin/Settings/Settings.php',
         'WPGraphQL\\Admin\\Settings\\SettingsRegistry' => __DIR__ . '/../..' . '/src/Admin/Settings/SettingsRegistry.php',
+        'WPGraphQL\\Admin\\SiteHealth\\SiteHealth' => __DIR__ . '/../..' . '/src/Admin/SiteHealth/SiteHealth.php',
         'WPGraphQL\\Admin\\Updates\\PluginsScreenLoader' => __DIR__ . '/../..' . '/src/Admin/Updates/PluginsScreenLoader.php',
         'WPGraphQL\\Admin\\Updates\\SemVer' => __DIR__ . '/../..' . '/src/Admin/Updates/SemVer.php',
         'WPGraphQL\\Admin\\Updates\\UpdateChecker' => __DIR__ . '/../..' . '/src/Admin/Updates/UpdateChecker.php',
         'WPGraphQL\\Admin\\Updates\\Updates' => __DIR__ . '/../..' . '/src/Admin/Updates/Updates.php',
         'WPGraphQL\\Admin\\Updates\\UpdatesScreenLoader' => __DIR__ . '/../..' . '/src/Admin/Updates/UpdatesScreenLoader.php',
+        'WPGraphQL\\Admin\\UsageTracking' => __DIR__ . '/../..' . '/src/Admin/UsageTracking.php',
         'WPGraphQL\\AppContext' => __DIR__ . '/../..' . '/src/AppContext.php',
         'WPGraphQL\\CLI\\Commands' => __DIR__ . '/../..' . '/src/CLI/Commands.php',
         'WPGraphQL\\Connection\\Comments' => __DIR__ . '/../..' . '/deprecated/Comments.php',
@@ -506,6 +514,7 @@ class ComposerStaticInitb0af73d1d5c271c508f976c6cfe2cade
         'WPGraphQL\\Utils\\Preview' => __DIR__ . '/../..' . '/src/Utils/Preview.php',
         'WPGraphQL\\Utils\\QueryAnalyzer' => __DIR__ . '/../..' . '/src/Utils/QueryAnalyzer.php',
         'WPGraphQL\\Utils\\QueryLog' => __DIR__ . '/../..' . '/src/Utils/QueryLog.php',
+        'WPGraphQL\\Utils\\StructuredFields' => __DIR__ . '/../..' . '/src/Utils/StructuredFields.php',
         'WPGraphQL\\Utils\\Tracing' => __DIR__ . '/../..' . '/src/Utils/Tracing.php',
         'WPGraphQL\\Utils\\Utils' => __DIR__ . '/../..' . '/src/Utils/Utils.php',
         'WPGraphQL\\WPSchema' => __DIR__ . '/../..' . '/src/WPSchema.php',
@@ -515,9 +524,9 @@ class ComposerStaticInitb0af73d1d5c271c508f976c6cfe2cade
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInitb0af73d1d5c271c508f976c6cfe2cade::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInitb0af73d1d5c271c508f976c6cfe2cade::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInitb0af73d1d5c271c508f976c6cfe2cade::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInit6a14378ab276a946136982f450fb5ab9::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInit6a14378ab276a946136982f450fb5ab9::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInit6a14378ab276a946136982f450fb5ab9::$classMap;
 
         }, null, ClassLoader::class);
     }

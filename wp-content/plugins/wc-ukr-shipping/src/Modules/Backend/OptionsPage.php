@@ -2,29 +2,21 @@
 
 namespace kirillbdev\WCUkrShipping\Modules\Backend;
 
-use kirillbdev\WCUkrShipping\Component\Carriers\Meest\Label\MeestOrderCollector;
-use kirillbdev\WCUkrShipping\Component\Carriers\RozetkaDelivery\Label\RozetkaOrderCollector;
-use kirillbdev\WCUkrShipping\Component\Carriers\Ukrposhta\Label\SingleLabelDataCollector;
 use kirillbdev\WCUkrShipping\Component\ListTable\AutomationListTable;
-use kirillbdev\WCUkrShipping\Component\SmartyParcel\BaseOrderCollector;
 use kirillbdev\WCUkrShipping\DB\Repositories\AutomationRulesRepository;
-use kirillbdev\WCUkrShipping\DB\Repositories\LegacyTtnRepository;
 use kirillbdev\WCUkrShipping\DB\Repositories\ShippingLabelsRepository;
-use kirillbdev\WCUkrShipping\Enums\CarrierSlug;
 use kirillbdev\WCUkrShipping\Foundation\State;
 use kirillbdev\WCUkrShipping\Helpers\SmartyParcelHelper;
 use kirillbdev\WCUkrShipping\Helpers\WCUSHelper;
-use kirillbdev\WCUkrShipping\Http\Controllers\AddressBookController;
 use kirillbdev\WCUkrShipping\Http\Controllers\AutomationController;
 use kirillbdev\WCUkrShipping\Http\Controllers\CarriersController;
 use kirillbdev\WCUkrShipping\Http\Controllers\OptionsController;
 use kirillbdev\WCUkrShipping\Http\Controllers\SmartyParcelController;
-use kirillbdev\WCUkrShipping\Http\Controllers\ToolsController;
 use kirillbdev\WCUkrShipping\Http\Middleware\CheckManageWooPermission;
+use kirillbdev\WCUkrShipping\Http\Resources\OrderResource;
 use kirillbdev\WCUkrShipping\Model\Document\TTNStore;
 use kirillbdev\WCUkrShipping\Services\CarrierService;
 use kirillbdev\WCUkrShipping\States\OrdersState;
-use kirillbdev\WCUkrShipping\States\WarehouseLoaderState;
 use kirillbdev\WCUSCore\Contracts\ModuleInterface;
 use kirillbdev\WCUSCore\Foundation\View;
 use kirillbdev\WCUSCore\Http\Routing\Route;
@@ -37,19 +29,16 @@ class OptionsPage implements ModuleInterface
 {
     private ShippingLabelsRepository $shippingLabelsRepository;
     private AutomationRulesRepository $automationRulesRepository;
-    private LegacyTtnRepository $legacyTtnRepository;
     private CarrierService $carrierService;
     private AutomationListTable $table;
 
     public function __construct(
         ShippingLabelsRepository $shippingLabelsRepository,
         AutomationRulesRepository $automationRulesRepository,
-        LegacyTtnRepository $legacyTtnRepository,
         CarrierService $carrierService
     ) {
         $this->shippingLabelsRepository = $shippingLabelsRepository;
         $this->automationRulesRepository = $automationRulesRepository;
-        $this->legacyTtnRepository = $legacyTtnRepository;
         $this->carrierService = $carrierService;
     }
 
@@ -61,55 +50,36 @@ class OptionsPage implements ModuleInterface
 
     public function routes()
     {
-        return [
-            new Route(
-                'wcus_save_options',
-                OptionsController::class,
-                'save',
-                ['middleware' => [CheckManageWooPermission::class]]
-            ),
+        $map = [
+            'wcus_save_options' => [OptionsController::class, 'save'],
 
             // Carriers
-            new Route(
-                'wcus_toggle_carrier',
-                CarriersController::class,
-                'toggle',
-                ['middleware' => [CheckManageWooPermission::class]]
-            ),
-            new Route(
-                'wcus_get_carrier_options',
-                CarriersController::class,
-                'getOptions',
-                ['middleware' => [CheckManageWooPermission::class]]
-            ),
-            new Route(
-                'wcus_save_carrier_options',
-                CarriersController::class,
-                'saveOptions',
-                ['middleware' => [CheckManageWooPermission::class]]
-            ),
+            'wcus_toggle_carrier' => [CarriersController::class, 'toggle'],
+            'wcus_get_carrier_options' => [CarriersController::class, 'getOptions'],
+            'wcus_save_carrier_options' => [CarriersController::class, 'saveOptions'],
 
-            new Route('wcus_load_areas', AddressBookController::class, 'loadAreas'),
-            new Route('wcus_load_cities', AddressBookController::class, 'loadCities'),
-            new Route('wcus_load_warehouses', AddressBookController::class, 'loadWarehouses'),
-
-            new Route('wcus_smartyparcel_api', SmartyParcelController::class, 'sendApiRequest'),
-            new Route('wcus_smartyparcel_disconnect', SmartyParcelController::class, 'disconnect'),
-            new Route('wcus_smarty_parcel_create_label', SmartyParcelController::class, 'createShippingLabel'),
-            new Route('wcus_smarty_parcel_create_label_batch', SmartyParcelController::class, 'createLabelBatch'),
-            new Route('wcus_smarty_parcel_void_label', SmartyParcelController::class, 'voidLabel'),
-            new Route('wcus_tracking_form_init', SmartyParcelController::class, 'initTrackingForm'),
-            new Route('wcus_attach_label', SmartyParcelController::class, 'attachShippingLabel'),
-            new Route('wcus_automation_save_rule', AutomationController::class, 'saveRule'),
-
-            // Tools
-            new Route('wcus_tools_sync_legacy_ttn', ToolsController::class, 'syncLegacyTtn'),
+            'wcus_smartyparcel_api' => [SmartyParcelController::class, 'sendApiRequest'],
+            'wcus_smartyparcel_disconnect' => [SmartyParcelController::class, 'disconnect'],
+            'wcus_smarty_parcel_create_label' => [SmartyParcelController::class, 'createShippingLabel'],
+            'wcus_smarty_parcel_create_label_batch' => [SmartyParcelController::class, 'createLabelBatch'],
+            'wcus_smarty_parcel_void_label' => [SmartyParcelController::class, 'voidLabel'],
+            'wcus_tracking_form_init' => [SmartyParcelController::class, 'initTrackingForm'],
+            'wcus_attach_label' => [SmartyParcelController::class, 'attachShippingLabel'],
+            'wcus_automation_save_rule' => [AutomationController::class, 'saveRule'],
         ];
+
+        $routes = [];
+        foreach ($map as $action => [$controller, $method]) {
+            $routes[] = new Route($action, $controller, $method, [
+                'middleware' => [CheckManageWooPermission::class],
+            ]);
+        }
+
+        return $routes;
     }
 
     public function registerOptionsPage()
     {
-        State::add('warehouse_loader', WarehouseLoaderState::class);
         State::add('orders', OrdersState::class);
 
         add_menu_page(
@@ -187,34 +157,11 @@ class OptionsPage implements ModuleInterface
             'wcus_automation_rule_edit',
             [$this, 'automationRuleFormHtml']
         );
-
-        add_submenu_page(
-            'wcus_smarty_parcel',
-            __('Tools', 'wc-ukr-shipping'),
-            __('Tools', 'wc-ukr-shipping'),
-            'manage_options',
-            'wc_ukr_shipping_tools',
-            [$this, 'toolsHtml']
-        );
     }
 
     public function registerTranslates($i18n): array
     {
         return array_merge($i18n, [
-            'warehouse_loader' => [
-                'title' => __('Warehouses data of Nova Poshta', 'wc-ukr-shipping'),
-                'last_update' => __('Last update date:', 'wc-ukr-shipping'),
-                'status' => __('Status:', 'wc-ukr-shipping'),
-                'status_not_completed' => __('Not completed', 'wc-ukr-shipping'),
-                'status_completed' => __('Completed', 'wc-ukr-shipping'),
-                'status_unknown' => __('Unknown', 'wc-ukr-shipping'),
-                'update' => __('Update warehouses', 'wc-ukr-shipping'),
-                'continue' => __('Continue update', 'wc-ukr-shipping'),
-                'load_areas' => __('Load areas...', 'wc-ukr-shipping'),
-                'load_cities' => __('Load cities...', 'wc-ukr-shipping'),
-                'load_warehouses' => __('Load warehouses...', 'wc-ukr-shipping'),
-                'success_updated' => __('Warehouses db updated successfully', 'wc-ukr-shipping'),
-            ],
             'smarty_parcel' => [],
             'text_confirm_re_run_migrations' => __('Are you sure to restart migrations? This action cannot be canceled.', 'wc-ukr-shipping'),
         ]);
@@ -222,20 +169,22 @@ class OptionsPage implements ModuleInterface
 
     public function html(): void
     {
+        // phpcs:disable WordPress.Security.EscapeOutput.OutputNotEscaped -- template escapes its own output
         echo View::render('settings_general', [
             'carriers' => $this->carrierService->getCarrierList(),
         ]);
+        // phpcs:enable WordPress.Security.EscapeOutput.OutputNotEscaped
     }
 
     public function smartyParcelHtml()
     {
-        echo View::render('smarty_parcel');
+        echo View::render('smarty_parcel'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- template escapes its own output
     }
 
     public function ttnHtml(): void
     {
         if (!SmartyParcelHelper::isConnected()) {
-            echo View::render('ttn/ttn_forbidden');
+            echo View::render('ttn/ttn_forbidden'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- template escapes its own output
             return;
         }
 
@@ -250,36 +199,13 @@ class OptionsPage implements ModuleInterface
         }
         $shippingMethod = WCUSHelper::getOrderShippingMethod($order);
 
-        // Hardcoded yet: detect and process elements-sdk flow
-        $v2Methods = [
-            WCUS_SHIPPING_METHOD_NOVA_GLOBAL_ADDRESS,
-            WCUS_SHIPPING_METHOD_ROZETKA,
-            WCUS_SHIPPING_METHOD_MEEST,
-            WCUS_SHIPPING_METHOD_MEEST_ADDRESS,
-            WCUS_SHIPPING_METHOD_NOVA_POST,
-        ];
-        if ($shippingMethod !== null && in_array($shippingMethod->get_method_id(), $v2Methods, true)) {
-            $this->processPurchaseLabelV2($order, $shippingMethod);
+        $useLegacyForm = $shippingMethod !== null
+            && $shippingMethod->get_method_id() === WCUS_SHIPPING_METHOD_NOVA_POSHTA
+            && (int)wc_ukr_shipping_get_option('wcus_np_use_legacy_label_form') === 1;
+        if (!$useLegacyForm) {
+            $this->processPurchaseLabelV2($order);
             return;
         }
-        // Check UkrPoshta Intl flow
-        if (
-            ($shippingMethod !== null && $shippingMethod->get_method_id() === WCUS_SHIPPING_METHOD_UKRPOSHTA_ADDRESS)
-            || ($_GET['carrier'] ?? null) === 'ukrposhta'
-        ) {
-            if ($order->get_billing_country() !== 'UA' || $order->get_shipping_country() !== 'UA') {
-                $this->processPurchaseLabelV2($order, $shippingMethod, $_GET['carrier'] ?? null);
-                return;
-            }
-        }
-
-        wp_enqueue_script(
-            'smarty_parcel_elements_js',
-            WC_UKR_SHIPPING_PLUGIN_URL . 'assets/js/smartyparcel/elements.min.js',
-            [ 'jquery' ],
-            filemtime(WC_UKR_SHIPPING_PLUGIN_DIR . 'assets/js/smartyparcel/elements.min.js'),
-            true
-        );
 
         wp_enqueue_script(
             'wcus_ttn_form_js',
@@ -300,31 +226,17 @@ class OptionsPage implements ModuleInterface
             case 'nova_poshta':
                 $store = new TTNStore((int)$_GET['order_id']);
                 break;
-            case 'ukrposhta':
-                $store = new SingleLabelDataCollector($order);
-                break;
         }
 
         if ($store === null) {
-            echo View::render('ttn/ttn_custom', [
-                'shippingMethod' => $shippingMethod !== null ? $shippingMethod->get_name() : null,
-                'novaPoshtaFormUrl' => admin_url(
-                    'admin.php?page=wc_ukr_shipping_ttn&order_id=' . $order->get_id() . '&carrier=nova_poshta'
-                ),
-                'ukrposhtaFormUrl' => admin_url(
-                    'admin.php?page=wc_ukr_shipping_ttn&order_id=' . $order->get_id() . '&carrier=ukrposhta'
-                ),
-                'rozetkaFormUrl' => admin_url(
-                    'admin.php?page=wc_ukr_shipping_ttn&order_id=' . $order->get_id() . '&carrier=rozetka_delivery'
-                ),
-            ]);
+            echo 'Unable to init shipment form';
         } else {
             wp_localize_script('wcus_ttn_form_js', 'wcus_ttn_form_state', $store->collect());
-            echo View::render('ttn/ttn');
+            echo View::render('ttn/ttn'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- template escapes its own output
         }
     }
 
-    public function processPurchaseLabelV2(\WC_Order $order, \WC_Order_Item_Shipping $orderShipping, ?string $carrierSlug = null): void
+    public function processPurchaseLabelV2(\WC_Order $order): void
     {
         wp_enqueue_script(
         'smartyparcel_labels_js',
@@ -334,36 +246,27 @@ class OptionsPage implements ModuleInterface
             true
         );
 
-        if ($carrierSlug !== null) {
-            $carrier = $carrierSlug;
-        } else {
-            $carrier = SmartyParcelHelper::getCarrierFromShippingMethod($orderShipping->get_method_id());
-        }
+        $orderData = (new OrderResource($order))->toElementsData();
 
-        if ($carrier === null) {
-            esc_html_e('Unable to detect carrier for order', 'wc-ukr-shipping');
-            return;
-        }
+        wp_localize_script('smartyparcel_labels_js', 'wcus_sp_order_data', $orderData);
+        wp_localize_script('smartyparcel_labels_js', 'wcus_sp_label_form', [
+            'carrierSettings' => [
+                'novaPoshta' => [
+                    'globalParams' => (bool)apply_filters(
+                        'wcus_ttn_form_global_params',
+                        (int)wc_ukr_shipping_get_option('wcus_ttn_global_params_default') === 1,
+                        $order
+                    ),
+                ],
+            ],
+        ]);
 
-        switch ($carrier) {
-            case CarrierSlug::ROZETKA_DELIVERY:
-                $collector = new RozetkaOrderCollector($order);
-                break;
-            case CarrierSlug::MEEST:
-                $collector = new MeestOrderCollector($order);
-                break;
-            default:
-                $collector = new BaseOrderCollector($order, $carrier);
-        }
-
-        wp_localize_script('smartyparcel_labels_js', 'wcus_sp_label_data', $collector->collect());
-
-        echo View::render('ttn/ttn_v2');
+        echo View::render('ttn/ttn_v2'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- template escapes its own output
     }
 
     public function orderListHtml(): void
     {
-        echo View::render('orders');
+        echo View::render('orders'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- template escapes its own output
     }
 
     public function automationHtml()
@@ -403,18 +306,13 @@ class OptionsPage implements ModuleInterface
             }
         }
 
+        // phpcs:disable WordPress.Security.EscapeOutput.OutputNotEscaped -- template escapes its own output
         echo View::render('automation', [
             'model' => $model,
             'successMsg' => isset($_GET['success']) && $_GET['success'] === '1'
                 ? __('Rule saved successfully', 'wc-ukr-shipping')
                 : null,
         ]);
-    }
-
-    public function toolsHtml(): void
-    {
-        echo View::render('tools', [
-            'legacyTtnCount' => $this->legacyTtnRepository->getCountTtn(),
-        ]);
+        // phpcs:enable WordPress.Security.EscapeOutput.OutputNotEscaped
     }
 }

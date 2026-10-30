@@ -1,12 +1,100 @@
 == Changelog ==
 
-= 3.1.6 - 09/04/2026 =
-* Fix - Reverted to 3.1.3 due to stability issues introduced in 3.1.4.
+= 3.4.7 - 20/10/2026 =
+* Fix - Security - Improved output escaping and AJAX response handling in the frontend filter request.
+* Fix - Security - Fixed an unauthenticated information disclosure vulnerability in the frontend product query.
+* Fix - Security - Fixed an SQL injection vulnerability in product filters.
+* Fix - Improved temporary table creation and SQL query handling.
+* Fix - Fixed filter parameters not being removed from the URL when clearing filters.
+* Fix - Fixed the default multi-select list spacing.
+* Dev - Added `JSON_HEX_TAG`, `JSON_HEX_AMP`, `JSON_HEX_APOS` and `JSON_HEX_QUOT` flags to `WooBeWoo_PF_Response::ajaxExec()`.
+* WC tested up to: 11.2.
 
-= 3.1.5 - 09/04/2026 =
-* Dev - Standards.
+= 3.4.6 - 06/10/2026 =
+* Fix - Fixed PRO "Content" options (selected filters, category slugs in URL, synchronization, scroll, one filter open, view more) being reset on save.
+* Fix - Fixed `[wpf-selected-filters]` shortcode displaying nothing.
+* Fix - Fixed AJAX filtering error and lost filter blocks when a filter setting contains a quote or backslash.
+* Fix - Fixed empty product grid on filtered categories in "Subcategories" display mode.
+* Fix - Fixed filtering not working when the page URL contains "thrive" or "_preview".
+* Fix - Fixed missing PRO styles and Google fonts when the Free and PRO versions differ.
+* Fix - Fixed PRO modules staying disabled after an update on licensed sites.
+* Fix - Fixed full re-index not recalculating the value counts.
+* Fix - Fixed indexing staying locked for 20 minutes after a failed run.
+* Fix - WPML/Polylang - Filter strings are no longer registered on every page view.
+* Fix - WPML/Polylang - Fixed filter labels showing the translation of another label.
+* Fix - Custom CSS/JS - Fixed HTML inside strings being removed.
+* Fix - Security - Escaped "No products found" text.
+* Fix - Security - Restricted product query arguments sent from the browser.
+* Fix - SVG icons not displaying correctly in filter items.
+* Fix - Fixed the default multi-select checkbox style.
+* Dev - Added notice when the PRO version is not compatible.
 
-= 3.1.4 - 30/03/2026 =
+= 3.4.5 - 21/09/2026 =
+* Fix - Fixed checkbox checked state style issue.
+* Dev - Removed `!important` from button styles.
+
+= 3.4.4 - 09/09/2026 =
+* Fix - Fixed fatal error when term data is returned as an object.
+
+= 3.4.3 - 08/09/2026 =
+* Fix - Filter - Appearance - Blocks - Fixed checkbox border issue.
+* Fix - Fixed 404 error when paginating filtered results with multiple values.
+* Fix - Security - Fixed potential JavaScript injection through the filter ID parameter.
+* Fix - Fixed "Filter" and "Clear" text translation.
+* Dev - Security - Escaped custom CSS output.
+* WC tested up to: 11.1.
+
+= 3.4.2 - 01/09/2026 =
+* Fix - Fixed fatal error caused by the missing `class-woobewoo-pf-mod-installer.php` file.
+
+= 3.4.1 - 01/09/2026 =
+* Dev - Renamed AJAX object.
+
+= 3.4.0 - 31/08/2026 =
+* Dev - Updated checkbox border color.
+* Dev - Fixed "Filter" text translation.
+* Dev - Security - Escaped shortcode output.
+* Dev - Prefixed PHP class names with `WooBeWoo_PF_`.
+* Dev - Prefixed class file names with `class-woobewoo-pf-`.
+* Dev - Code refactoring.
+* Tested up to: 7.1.
+
+= 3.3.1 - 13/08/2026 =
+* Fix - Fixed WPML translation issues.
+* Dev - Fixed Plugin Check OutputNotEscaped warnings.
+
+= 3.3.0 - 12/08/2026 =
+* Fix - Fixed subcategories filter bug on page load.
+* Fix - Fixed Brizy builder pagination reset issue.
+* Fix - "Creation of dynamic property is deprecated" notice fixed.
+* Fix - Fixed attribute filter selection issue.
+* Fix - Fixed admin notice dismiss permissions.
+* Dev - Replaced outdated library `chosen` with `tom-select`.
+* Dev - Removed Mobile Detect library and replaced it with `wp_is_mobile()`.
+* Dev - Removed promo, pages, mail modules from the plugin.
+* Dev - Added plugin prefix to CSS/JavaScript handles, AJAX action/object.
+* Dev - Improved coding standards and code cleaned up.
+* Dev - Code refactoring.
+* WC tested up to: 11.0.
+
+= 3.1.8 - 01/06/2026 =
+* Fix - Fixed filter not working with Brizy products widget.
+* Fix - Fixed Brizy editor shortcode render issue.
+* Fix - Security - Fixed SQL injection vulnerability.
+* Fix - Fixed collapse toggle icon rendering.
+* Fix - Fixed filtered page results issue.
+* Fix - Fixed brand attribute filter detection bug.
+* Fix - Fixed multi-site permission bug.
+* Fix - Fixed "save statistics" permission error.
+* Fix - Resolved SQL `IN()` clause issue caused by missing quotes in color taxonomy list.
+* Fix - Fixed Thrive Editor loading issue.
+* Fix - Added support for all WooCommerce product shortcodes to resolve AJAX pagination issues.
+* Dev - Added keyboard accessibility support for filters.
+* Dev - Improved coding standards and code cleaned up.
+* WC tested up to: 10.8.
+* Tested up to: 7.0.
+
+= 3.1.7 - 22/04/2026 =
 * Dev - Block component created for page create so that admin can select filtering.
 * Dev - Stock status default checkbox selected.
 * Dev - Exclude ID option added as a dropdown.
@@ -19,6 +107,13 @@
 * Dev - During filter creation, filter options gray out and display "Added to Filter" text once selected.
 * Dev - Slug-wise filtering option now enabled from settings.
 * Dev - Radio and checkbox design and icons updated.
+* WC tested up to: 10.7.
+
+= 3.1.6 - 09/04/2026 =
+* Fix - Reverted to v3.1.3 due to stability issues introduced in v3.1.4.
+
+= 3.1.5 - 09/04/2026 =
+* Dev - Coding standards improved.
 
 = 3.1.3 - 20/03/2026 =
 * Fix - Security - SQL injection vulnerability fixed.

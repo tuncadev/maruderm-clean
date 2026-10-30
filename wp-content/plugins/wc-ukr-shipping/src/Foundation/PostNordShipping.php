@@ -16,8 +16,8 @@ class PostNordShipping extends AbstractShippingMethod
         parent::__construct($instance_id);
 
         $this->id = WCUS_SHIPPING_METHOD_POST_NORD;
-        $this->method_title = __('PostNord Service Point', 'wc-ukr-shipping');
-        $this->method_description = 'PostNord Service Point delivery by SmartyParcel';
+        $this->method_title = __('PostNord Service Points', 'wc-ukr-shipping');
+        $this->method_description = 'PostNord Service Points delivery by SmartyParcel';
 
         $this->supports = [
             'shipping-zones',
@@ -51,7 +51,7 @@ class PostNordShipping extends AbstractShippingMethod
                 'title' => __('Name', 'woocommerce' ),
                 'type' => 'text',
                 'description' => '',
-                'default' => __('PostNord Service Point', 'wc-ukr-shipping'),
+                'default' => __('PostNord Service Points', 'wc-ukr-shipping'),
             ],
             'pudo_types' => [
                 'title' => __('Service Point types', 'wc-ukr-shipping'),

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace kirillbdev\WCUkrShipping\Http\Resources;
 
 use kirillbdev\WCUkrShipping\Enums\CarrierSlug;
+use kirillbdev\WCUkrShipping\Foundation\DhlExpressAddressShipping;
 use kirillbdev\WCUkrShipping\Foundation\UkrPoshtaShipping;
 use kirillbdev\WCUkrShipping\Helpers\SmartyParcelHelper;
 use kirillbdev\WCUkrShipping\Helpers\WCUSHelper;
@@ -36,7 +37,9 @@ class OrderResource
             'discount_total' => $order->get_total_discount(),
             'subtotal' => $order->get_subtotal(),
             'shipping_carrier' => $carrierSlug,
-            'shipping_service_type' => $this->getCarrierServiceType($orderShipping, $carrierSlug),
+            'shipping_service_type' => $orderShipping
+                ? $this->getCarrierServiceType($orderShipping, $carrierSlug)
+                : null,
             'shipping_method_id' => $orderShipping ? $orderShipping->get_method_id() : null,
             'shipping_method_name' => $orderShipping ? $orderShipping->get_method_title() : null,
             'payment_method_id' => $order->get_payment_method(),
@@ -64,11 +67,18 @@ class OrderResource
             'line_items' => []
         ];
 
+        if ($orderShipping && $this->isNovaPoshtaApiAddress($orderShipping)) {
+            $orderPayload['to_address'] = array_merge(
+                $orderPayload['to_address'],
+                $this->getNovaPoshtaAddress($orderShipping)
+            );
+        }
+
         // Collect line items
         /** @var \WC_Order_Item_Product $item */
         foreach ($order->get_items() as $item) {
             $product = $item->get_product();
-            $orderPayload['line_items'][] = [
+            $lineItem = [
                 'description' => $item->get_name(),
                 'quantity' => $item->get_quantity(),
                 'price' => (float)$item->get_total() / $item->get_quantity(),
@@ -77,9 +87,73 @@ class OrderResource
                 'weight_unit' => get_option('woocommerce_weight_unit', 'kg'),
                 'sku' => $product ? $product->get_sku() : '',
             ];
+
+            $dimensions = $product ? $this->getProductDimensions($product) : null;
+            if ($dimensions !== null) {
+                $lineItem = array_merge($lineItem, $dimensions);
+            }
+
+            $orderPayload['line_items'][] = $lineItem;
         }
 
         return $orderPayload;
+    }
+
+    public function toElementsData(): array
+    {
+        return $this->camelizeKeys($this->toArray());
+    }
+
+    private function getProductDimensions(\WC_Product $product): ?array
+    {
+        $length = (float)$product->get_length();
+        $width = (float)$product->get_width();
+        $height = (float)$product->get_height();
+
+        if ($length <= 0 || $width <= 0 || $height <= 0) {
+            return null;
+        }
+
+        return [
+            'length' => $length,
+            'width' => $width,
+            'height' => $height,
+            'dimension_unit' => get_option('woocommerce_dimension_unit', 'cm'),
+        ];
+    }
+
+    private function camelizeKeys(array $data): array
+    {
+        $result = [];
+        foreach ($data as $key => $value) {
+            if (is_string($key)) {
+                // address_1 -> address1, order_number -> orderNumber
+                $key = lcfirst(str_replace('_', '', ucwords($key, '_')));
+            }
+            $result[$key] = is_array($value) ? $this->camelizeKeys($value) : $value;
+        }
+
+        return $result;
+    }
+
+    private function isNovaPoshtaApiAddress(\WC_Order_Item_Shipping $orderShipping): bool
+    {
+        return $orderShipping->get_method_id() === WCUS_SHIPPING_METHOD_NOVA_POSHTA
+            && !$orderShipping->get_meta('wcus_warehouse_ref')
+            && (int)$orderShipping->get_meta('wcus_api_address') === 1;
+    }
+
+    private function getNovaPoshtaAddress(\WC_Order_Item_Shipping $orderShipping): array
+    {
+        return [
+            'country_code' => 'UA',
+            'city' => WCUSHelper::prepareApiString((string)$orderShipping->get_meta('wcus_settlement_name')),
+            'state' => WCUSHelper::prepareApiString((string)$orderShipping->get_meta('wcus_settlement_area')),
+            'district' => WCUSHelper::prepareApiString((string)$orderShipping->get_meta('wcus_settlement_region')),
+            'address_1' => WCUSHelper::prepareApiString((string)$orderShipping->get_meta('wcus_street_name')),
+            'address_2' => (string)$orderShipping->get_meta('wcus_house'),
+            'address_3' => (string)$orderShipping->get_meta('wcus_flat'),
+        ];
     }
 
     private function getPudoPointId(\WC_Order_Item_Shipping $orderShipping): ?string
@@ -94,6 +168,9 @@ class OrderResource
             case WCUS_SHIPPING_METHOD_NOVA_POST:
                 return $orderShipping->get_meta('wcus_nova_post_warehouse_id');
             case WCUS_SHIPPING_METHOD_MEEST:
+            case WCUS_SHIPPING_METHOD_POST_NORD:
+            case WCUS_SHIPPING_METHOD_INPOST:
+            case WCUS_SHIPPING_METHOD_GLS:
                 return $orderShipping->get_meta('wcus_pudo_point_id');
         }
 
@@ -102,6 +179,18 @@ class OrderResource
 
     private function getCarrierServiceType(\WC_Order_Item_Shipping $orderShipping, ?string $carrierSlug): ?string
     {
+        // Service saved to the order on checkout
+        $serviceType = (string)$orderShipping->get_meta(WCUS_SHIPPING_META_SERVICE_TYPE);
+        if ($serviceType !== '') {
+            return $serviceType;
+        }
+
+        if ($carrierSlug === CarrierSlug::DHL_EXPRESS) {
+            $shippingInstance = new DhlExpressAddressShipping((int)$orderShipping->get_instance_id());
+
+            return (string)$shippingInstance->get_option('service_type') ?: null;
+        }
+
         if ($carrierSlug !== CarrierSlug::UKRPOSHTA) {
             return null;
         }

@@ -2,14 +2,14 @@
 # This file is distributed under the GPLv2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Kirki 6.2.5\n"
+"Project-Id-Version: Kirki 6.4.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/kirki\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-08-25T09:57:40+00:00\n"
+"POT-Creation-Date: 2026-10-27T09:34:47+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: kirki\n"
@@ -1196,6 +1196,7 @@ msgstr ""
 
 #: customizer/packages/fields/dimensions/src/Dimensions.php:73
 #: customizer/packages/fields/typography/src/Field/Typography.php:356
+#: assets/js/kirki-editor.min.js:2
 msgid "Center"
 msgstr ""
 
@@ -1476,91 +1477,6 @@ msgid "Ultra-Bold 900 Italic"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-#: assets/js/kirki.min.js:2
-msgid "Something went wrong."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-#: assets/js/kirki.min.js:2
-msgid "Saving data is not allowed in editor preview mode."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-#: assets/js/kirki.min.js:2
-msgid "error"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Rename staging version failed."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Deleting staging version failed."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Failed to publish."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Restoring staging version failed."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Get app list error."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Settings not found!"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Failed to save settings."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "App install failed."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "App deletion failed."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "App update failed."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Invalid access"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "success"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Content manager data saved"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Content manager item data saved"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Updated"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-#: assets/js/kirki.min.js:2
-msgid "Controller data saved failed."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-#: assets/js/kirki.min.js:2
-msgid "User common data saved failed."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
 msgid "This field is required"
 msgstr ""
 
@@ -1654,6 +1570,92 @@ msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 #: assets/js/kirki.min.js:2
+msgid "A component cannot contain itself directly or indirectly."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+#: assets/js/kirki.min.js:2
+msgid "Something went wrong."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+#: assets/js/kirki.min.js:2
+msgid "Saving data is not allowed in editor preview mode."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+#: assets/js/kirki.min.js:2
+msgid "error"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Rename staging version failed."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Deleting staging version failed."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Failed to publish."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Restoring staging version failed."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Get app list error."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Settings not found!"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Failed to save settings."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "App deletion failed."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "App update failed."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Invalid access"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "success"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Content manager data saved"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Content manager item data saved"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Updated"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+#: assets/js/kirki.min.js:2
+msgid "Controller data saved failed."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+#: assets/js/kirki.min.js:2
+msgid "User common data saved failed."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+#: assets/js/kirki.min.js:2
 msgid "Configure an AI provider from Settings > AI."
 msgstr ""
 
@@ -1665,6 +1667,16 @@ msgstr ""
 #: assets/js/kirki-editor.min.js:2
 #: assets/js/kirki.min.js:2
 msgid "Install and activate the WordPress AI plugin to use AI content."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+#: assets/js/kirki.min.js:2
+msgid "Component"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+#: assets/js/kirki.min.js:2
+msgid "Home"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -1812,11 +1824,27 @@ msgid "Move"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
+msgid "Frame"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
 msgid "Text"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Video"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Pen Tool"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Rectangle Shape"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Circle Shape"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -1837,14 +1865,6 @@ msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Cut element"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Add class"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Rename class"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -1920,7 +1940,7 @@ msgid "Align center vertically"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Padding/margin all inputs at once"
+msgid "Padding all inputs at once"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -2244,6 +2264,10 @@ msgid "Media Manager"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
+msgid "Browse"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
 msgid "Ratio"
 msgstr ""
 
@@ -2257,10 +2281,6 @@ msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Crop"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Browse"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -2288,107 +2308,51 @@ msgid "Offset"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Backface visibility"
+msgid "Collection"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "3D transformation"
+msgid "Fields"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Self Perspective"
+msgid "Linear gradient"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Children Perspective"
+msgid "Radial gradient"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Transforms"
+msgid "Conic gradient"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Click on `+` to replace mixed values"
+msgid "Set default icon"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Transform options"
+msgid "Set default image"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Curve"
+msgid "Video url"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Duration"
+msgid "URL"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Delay"
+msgid "Upload Video"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Bezier"
+msgid "Thumbnail"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Bounce"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Transitions"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Text Shadow"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Blur"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Spread"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Radius"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "You can not drop inside body."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Paste failed. Please try again."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Paste failed. Clipboard access is only available over HTTPS."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Component editing"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Component detached"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Symbol reset to parent symbol"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Parent symbol updated"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Component instance updated"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Cannot wrap these elements"
+msgid "Set default video"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -2460,111 +2424,39 @@ msgid "Playback"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Enter Code (HTML, CSS, JS Only)"
+msgid "You can not drop inside body."
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Enter web URL"
+msgid "Paste failed. Please try again."
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Add your URL here..."
+msgid "Paste failed. Clipboard access is only available over HTTPS."
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Migrate"
+msgid "Component detached"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Embed"
+msgid "Symbol reset to parent symbol"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Variable Mode"
+msgid "Unwrap the component root separately from other elements."
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Animation"
+msgid "The component root can only be unwrapped into one regular element."
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Easing"
+msgid "Unable to identify the component being wrapped."
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Meta name"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Word count"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Format"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Timing Editor"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Behavior"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Dragging"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Slides Infinite Loop"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Autoplay on Loading"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Stop Autoplay on Hover"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "All Users"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Post Comments"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Comments"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "User"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Term"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Loading..."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "No items were found."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Search collections..."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Search items..."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Detach from component"
+msgid "Cannot wrap these elements"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -2636,6 +2528,10 @@ msgid "Create component"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
+msgid "Detach from component"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
 msgid "Animate when the user clicks or taps on the element."
 msgstr ""
 
@@ -2680,7 +2576,48 @@ msgid "Trigger the effect right after a user scrolls the page up or down."
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
+#, js-format
+msgid "Interaction pasted to %d elements."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
 msgid "Interaction"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "All Users"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Post Comments"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Comments"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "User"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Term"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Loading..."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "No items were found."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Search collections..."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Search items..."
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -2724,7 +2661,7 @@ msgid "Icon"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "SVG"
+msgid "Vector"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -2757,10 +2694,6 @@ msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Lightbox"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Collection"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -2927,6 +2860,222 @@ msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Contents"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Enter Code (HTML, CSS, JS Only)"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Enter web URL"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Add your URL here..."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Migrate"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Embed"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Variable Mode"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Animation"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Easing"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Duration"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Meta name"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Word count"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Format"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Curve"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Delay"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Bezier"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Bounce"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Timing Editor"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Behavior"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Dragging"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Slides Infinite Loop"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Autoplay on Loading"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Stop Autoplay on Hover"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Default SVG"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Set default link"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Enter default rich text..."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Set default fill"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Select default date"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Enter default text..."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Add or select a field to edit its settings."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Default value"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Default Icon"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Field Name"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Enter field name"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Help text"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Enter help text..."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Component fields"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Component field"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Dynamic content"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Add new field"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "On this component"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "No fields were found"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Add fields and connect to elements which needs to be dynamic."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Backface visibility"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "3D transformation"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Self Perspective"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Children Perspective"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Transforms"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Click on `+` to replace mixed values"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Transform options"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Transitions"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Text Shadow"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Blur"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Spread"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Radius"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -3198,10 +3347,6 @@ msgid "Zoom out"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Home"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
 msgid "Global search"
 msgstr ""
 
@@ -3290,23 +3435,53 @@ msgid "Yes, Save"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Component Saved."
+msgid "Editor breadcrumbs"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Component Save"
+msgid "Component saved."
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Are you sure you want to save this component?"
+msgid "Component could not be saved."
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "No"
+msgid "Components saved."
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Yes"
+msgid "Components could not be saved."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+#, js-format
+msgid "%d components have unsaved changes. Do you want to save?"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+#, js-format
+msgid "%d component has unsaved changes. Do you want to save?"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Editing"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Edit fields"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Keep unchanged"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Yes, save all"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Yes, save"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -3438,46 +3613,6 @@ msgid "Use this!"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Name is required"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Help text"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Add additional instruction or information about the field."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Enter help text..."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Slug is required"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Custom Fields"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "You do not have permission to perform this action."
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Basic Fields"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Discard changes"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Save changes"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
 msgid "Click to replace"
 msgstr ""
 
@@ -3491,27 +3626,27 @@ msgid "Uploading..."
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Upload or drop your files here"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
 msgid "Upload Image"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Upload Video"
+msgid "Upload or drop your files here"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Name is required"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Add additional instruction or information about the field."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Slug is required"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Set as Default"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Field Name"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Enter field name"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -3528,10 +3663,6 @@ msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Mark required"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Default value"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -3623,6 +3754,18 @@ msgid "Add New Option"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
+msgid "Custom Fields"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "You do not have permission to perform this action."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Basic Fields"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
 msgid "Collection name is required"
 msgstr ""
 
@@ -3687,10 +3830,6 @@ msgid "New item"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Edit fields"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
 msgid "Save as draft"
 msgstr ""
 
@@ -3712,6 +3851,14 @@ msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Are you sure you want to delete \"{item}\"?"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Discard Changes"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Save and exit"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -3855,10 +4002,6 @@ msgid "Body"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "URL"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
 msgid "Enter an URL"
 msgstr ""
 
@@ -3919,23 +4062,11 @@ msgid "Checked by default"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Video url"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Thumbnail"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
 msgid "Search location..."
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Zoom buttons"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Street button"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -4015,11 +4146,19 @@ msgid "On Click"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "Open on"
+msgid "Show"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Hide"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "State"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Open on"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -4032,10 +4171,6 @@ msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Connect to CMS"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Change"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -4055,7 +4190,15 @@ msgid "Connect to Field"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
+msgid "Add class"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
 msgid "Add state"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Path"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -4064,6 +4207,54 @@ msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Search class..."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Static link"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Select multi-reference"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Select reference"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Add image"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Add video"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "dd/mm/yyyy"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "[The default text]"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Set as [header/footer]"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Edit component"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Reset instance"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Detach instance"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Edit Component"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -4103,6 +4294,10 @@ msgid "Opacity"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
+msgid "Fill"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
 msgid "Collection options"
 msgstr ""
 
@@ -4124,6 +4319,14 @@ msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Relation"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "No"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Yes"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -4152,6 +4355,66 @@ msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Add pagination"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Inside"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Align"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Butt"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Round"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Square"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Miter"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Bevel"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "End points"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Join"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Gap"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Stroke"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Straight"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Mirrored"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Individual"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Join style"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -4332,11 +4595,19 @@ msgid "Cursor"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
+msgid "Apply same interaction to see preview"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
 msgid "Custom breakpoint list is empty!"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Breakpoints"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Mixed interactions. Add any interaction to replace."
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -4369,10 +4640,6 @@ msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
 msgid "Audit"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Edit component"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
@@ -4648,6 +4915,54 @@ msgid "API Key"
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
+msgid "Collaboration"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Collaboration method"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Choose how Kirki broadcasts live updates between editors."
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "EventStream"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Pusher"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Pusher credentials"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Active"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "App ID"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "App key"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Cluster"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "App secret"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
+msgid "Remove credentials"
+msgstr ""
+
+#: assets/js/kirki-editor.min.js:2
 msgid "Customize"
 msgstr ""
 
@@ -4692,39 +5007,7 @@ msgid "Enable or disable JSON file uploads for data exchange and configuration. 
 msgstr ""
 
 #: assets/js/kirki-editor.min.js:2
-msgid "No Access"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Full Access"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Content Only"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "View Only"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Access updated"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Update failed"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
-msgid "Role manager"
-msgstr ""
-
-#: assets/js/kirki-editor.min.js:2
 msgid "Back to admin"
-msgstr ""
-
-#: assets/js/kirki.min.js:2
-msgid "Failed! Please try again"
 msgstr ""
 
 #: assets/js/kirki.min.js:2
@@ -4734,4 +5017,8 @@ msgstr ""
 
 #: assets/js/kirki.min.js:2
 msgid "Attachment Failed!"
+msgstr ""
+
+#: assets/js/kirki.min.js:2
+msgid "Failed! Please try again"
 msgstr ""

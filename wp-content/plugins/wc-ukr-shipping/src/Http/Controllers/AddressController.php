@@ -11,9 +11,11 @@ use kirillbdev\WCUkrShipping\Component\Carriers\RozetkaDelivery\Shipping\Rozetka
 use kirillbdev\WCUkrShipping\Component\Shipping\NovaPoshtaPUDOProvider;
 use kirillbdev\WCUkrShipping\Component\Shipping\SmartyParcelPUDOProvider;
 use kirillbdev\WCUkrShipping\Component\Shipping\UkrposhtaPUDOProvider;
+use kirillbdev\WCUkrShipping\Contracts\Shipping\GeoPUDOProviderInterface;
 use kirillbdev\WCUkrShipping\Contracts\Shipping\PUDOProviderInterface;
 use kirillbdev\WCUkrShipping\Dto\Shipping\City;
 use kirillbdev\WCUkrShipping\Dto\Shipping\PUDO;
+use kirillbdev\WCUkrShipping\Dto\Shipping\SearchPUDOByGeoRequestDTO;
 use kirillbdev\WCUkrShipping\Dto\Shipping\SearchPUDORequestDTO;
 use kirillbdev\WCUkrShipping\Enums\CarrierSlug;
 use kirillbdev\WCUkrShipping\Helpers\SmartyParcelHelper;
@@ -127,14 +129,100 @@ class AddressController extends Controller
         }
 
         $items = $this->mapWarehouses($result['data'], $request->get('lang', ''));
+        $listSupportedCarriers = [
+            CarrierSlug::INPOST,
+            CarrierSlug::GLS,
+            CarrierSlug::POST_NORD,
+            CarrierSlug::NOVA_POSHTA,
+        ];
+        // Meest is paged only by the Locator, its legacy API returns the whole city at once
+        if ($provider instanceof SmartyParcelPUDOProvider) {
+            $listSupportedCarriers[] = CarrierSlug::MEEST;
+        }
 
         return $this->jsonResponse([
             'success' => true,
             'data' => [
                 'items' => $items,
-                'more' => $request->get('carrier') === 'nova_poshta'
+                'more' => in_array($request->get('carrier'), $listSupportedCarriers, true)
                     ? count($items) >= 20
                     : false,
+            ]
+        ]);
+    }
+
+    public function searchPudoByGeo(Request $request)
+    {
+        $lat = $request->get('lat');
+        $lng = $request->get('lng');
+        $radius = (float)$request->get('radius');
+        $countryCode = strtoupper((string)$request->get('country_code', ''));
+
+        if ( ! is_numeric($lat) || ! is_numeric($lng) || $radius <= 0 || $countryCode === '') {
+            return $this->jsonResponse([
+                'success' => true,
+                'data' => [
+                    'items' => []
+                ]
+            ]);
+        }
+
+        $provider = $this->getGeoPUDOProvider(
+            $request->get('carrier'),
+            $request->get('lang', '')
+        );
+        if ($provider === null) {
+            return $this->jsonResponse([
+                'success' => true,
+                'data' => [
+                    'items' => []
+                ]
+            ]);
+        }
+
+        /**
+         * Enable third-party code to override geo pickup points request data
+         * @since 1.22.0
+         */
+        $requestData = apply_filters(
+            'wcus_pudo_points_geo_request',
+            [
+                'lat' => (float)$lat,
+                'lng' => (float)$lng,
+                'radius' => $radius,
+                'countryCode' => $countryCode,
+                'types' => $request->get('types', [
+                    PUDO::PUDO_TYPE_WAREHOUSE,
+                    PUDO::PUDO_TYPE_LOCKER,
+                ]),
+            ],
+            $request->get('carrier')
+        );
+
+        try {
+            $points = $provider->searchPUDOByGeo(
+                new SearchPUDOByGeoRequestDTO(
+                    (float)$requestData['lat'],
+                    (float)$requestData['lng'],
+                    (float)$requestData['radius'],
+                    $requestData['countryCode'],
+                    $requestData['types'],
+                    isset($requestData['weight']) ? (float)$requestData['weight'] : null
+                )
+            );
+        } catch (\Throwable $e) {
+            return $this->jsonResponse([
+                'success' => true,
+                'data' => [
+                    'items' => []
+                ]
+            ]);
+        }
+
+        return $this->jsonResponse([
+            'success' => true,
+            'data' => [
+                'items' => $this->mapWarehouses($points, $request->get('lang', ''))
             ]
         ]);
     }
@@ -165,26 +253,31 @@ class AddressController extends Controller
             return [
                 'value' => $item->id,
                 'name' => $locale === 'ru' ? $item->nameRu : $item->nameUa,
+                'type' => $item->type,
+                'city_id' => $item->cityId,
                 'meta' => $item->meta,
             ];
         }, $warehouses);
     }
 
+    /**
+     * Geo search is backed by the SmartyParcel Locator only - locally stored
+     * carrier directories have no coordinates at all.
+     */
+    private function getGeoPUDOProvider(string $carrier, string $lang): ?GeoPUDOProviderInterface
+    {
+        if ( ! SmartyParcelHelper::isConnected()) {
+            return null;
+        }
+
+        $provider = $this->getPUDOProvider($carrier, $lang);
+
+        return $provider instanceof GeoPUDOProviderInterface ? $provider : null;
+    }
+
     private function getPUDOProvider(string $carrier, string $lang): PUDOProviderInterface
     {
-        $useLocator = (int)wc_ukr_shipping_get_option('wcus_use_smartyparcel_locator') === 1;
-        $locatorSupportedCarriers = [
-          CarrierSlug::NOVA_POSHTA,
-          CarrierSlug::UKRPOSHTA,
-          CarrierSlug::ROZETKA_DELIVERY,
-          CarrierSlug::NOVA_POST,
-          CarrierSlug::POST_NORD,
-        ];
-
-        if (
-            $useLocator && SmartyParcelHelper::isConnected()
-            && in_array($carrier, $locatorSupportedCarriers, true)
-        ) {
+        if (SmartyParcelHelper::isConnected()) {
             return new SmartyParcelPUDOProvider(
                 $carrier,
                 $lang,
@@ -192,6 +285,8 @@ class AddressController extends Controller
             );
         }
 
+        // Legacy providers of a store that is not connected yet: they read the local
+        // database or call the carrier with a previously saved API key
         switch ($carrier) {
             case CarrierSlug::NOVA_POSHTA:
                 return wcus_container()->make(NovaPoshtaPUDOProvider::class);

@@ -3,7 +3,7 @@ Contributors: themeum
 Tags: page builder, website builder, drag and drop, form builder, freeform canvas
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 6.2.5
+Stable tag: 6.4.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -190,6 +190,77 @@ Nothing. All existing Customizer controls are fully preserved. Your current setu
 ---
 
 == Changelog ==
+
+= 6.4.1 =
+* Update: Disabled keyboard shortcuts while popups, such as Content Manager and Variable, are open.
+* Update: Improved CSS generation for gap, row-gap, and column-gap properties.
+* Update: Enhanced vector drawing functionality, including keyboard shortcuts, vertex selection in the vertex controller, and other usability improvements.
+* Update: Clicking a vertex without holding the Shift key now selects only that vertex.
+* Fix: Fixed an issue where mouse movement handling stopped near the left and right sidebars.
+* Fix: Fixed an issue where collection items did not inherit global classes in the preview.
+* Fix: Resolved a system crash caused by references to non-existent element IDs.
+* Fix: Fixed the text direction issue in Dynamic Text Box.
+* Fix: Fixed security vulnerabilities that allow author roles to access other user's posts and update content without proper authorization.
+* Fix: Resolved the undo issue when deleting multiple nested elements.
+* Fix: Fixed the background-repeat reset issue when multiple elements are selected.
+
+
+= 6.4.0 =
+* New: Added a new SVG Drawing Tool to the canvas.
+* New: Added list style options to the Advanced Typography settings.
+* Update: Improved the page staging data store mechanism.
+* Update: Enhanced the Navigation element's default styles and functionality.
+* Update: Updated the Wrap element to use Fill for width and Hug for height by default.
+* Update: Improved the Follow Cursor auto-reset position functionality.
+* Fix: Fixed an issue with submitting forms containing empty values.
+* Fix: Fixed layout shifting during text animations.
+* Fix: Fixed ticker animation sizing issues when elements are transformed or cloned.
+
+
+= 6.3.2 =
+* New: Added an accessibility contrast ratio option to the color picker.
+* New: Added multiselect interaction support.
+* Update: Remember the last selected font family and use it as the default font for newly dropped text elements on the canvas.
+* Update: Reset width and height to auto when changing position with ratio lock enabled.
+* Update: Implemented symbol root transition handling for wrapping and unwrapping elements.
+* Update: Adjusted range input thumb styles for improved consistency.
+* Update: Removed the Role Manager from the Settings panel and updated the API so that Role Manager functionality now depends on WordPress capabilities.
+* Update: Remove the Street View option from the OpenStreetMap map element and remove the deprecated styles from the map settings.
+* Fix: Fixed an issue where form data input values of 0 were not rendered.
+* Fix: Fixed nested symbol export/import issues.
+* Fix: Fixed preview scripts not running for cloned elements when infinite slider mode is enabled.
+* Fix: Resolved multiselect context menu open issue from canvas.
+* Fix: Addressed security issues related to comments and Lookback IP handling.
+* Fix: Resolved collaboration mouse tracker hide issue while dragging an element. 
+* Fix: Fixed flex-reverse drag-and-drop line issues on the canvas.
+* Fix: Addressed security issues related to shortcodes and sensitive metadata.
+
+= 6.3.1 =
+* New: Added dynamic content support to ComponentInstanceFields.
+* New: Added SVG selection color preview for updating SVG fill and stroke colors.
+* New: Pusher broadcasting configuration for faster, real-time updates.
+* Update: Variable search now supports searching by value.
+* Update: Pasting copied strings or elements is now supported across multiple selected elements.
+* Update: Improved drag-and-drop snapping by adjusting coordinates when the closest vertical and horizontal snap points are detected.
+* Update: Resizing elements while holding Shift now maintains the aspect ratio in all drag directions.
+* Update: Added blend mode support for multiple selected elements.
+* Update: Preserved the component edit canvas size across create and save actions.
+* Update: The component editing canvas now automatically adapts to the content size.
+* Fix: Fixed a viewport-wise CSS inheritance issue affecting text styles.
+* Fix: Resolved an issue with form data export.
+* Fix: Fixed an issue where transparent or PNG images could get a black background when pasted.
+
+
+= 6.3.0 =
+* New: Master Components, nested component support, and Custom Component Fields.
+* New: Freeform Positioning across breakpoints for absolutely and fixed-positioned elements.
+* Update: Copy/paste interactions now understand the element structure and hierarchy, enabling more accurate operations.
+* Update: Media selection experience improved for background image, cms, and other media fields.
+* Update: Optimizing canvas drag and drop element outline indicators.
+* Fix: Fixed the bulk update functionality to change the post_status of Content Manager items to Draft.
+* Fix: Keyboard shortcuts now work seamlessly with French and other international keyboard layouts.
+* Fix: Resolved collection rendering issue with view-only tokens.
+* Fix: Addressed all known security vulnerabilities.
 
 = 6.2.5 =
 * Update: Redesigned the Island toolbar with updated icons, layout, and functionality.

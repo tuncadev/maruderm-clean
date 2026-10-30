@@ -3,7 +3,7 @@
         'name' => 'wp-graphql/wp-graphql',
         'pretty_version' => 'dev-main',
         'version' => 'dev-main',
-        'reference' => 'd38c04188e690858f4676d1d5c029fe7075c5fcb',
+        'reference' => 'a24d6826f51afed4a66cdc69be501371249f736f',
         'type' => 'wordpress-plugin',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -11,9 +11,9 @@
     ),
     'versions' => array(
         'appsero/client' => array(
-            'pretty_version' => 'v2.0.6',
-            'version' => '2.0.6.0',
-            'reference' => '2e553be6a47b387a7b05496f6a6e8d8595dd0d08',
+            'pretty_version' => 'v2.0.7',
+            'version' => '2.0.7.0',
+            'reference' => 'dc54c071df32604af1236a180abb83e2d181c3ba',
             'type' => 'library',
             'install_path' => __DIR__ . '/../appsero/client',
             'aliases' => array(),
@@ -29,9 +29,9 @@
             'dev_requirement' => false,
         ),
         'webonyx/graphql-php' => array(
-            'pretty_version' => 'v15.37.1',
-            'version' => '15.37.1.0',
-            'reference' => '8c620457202b5c8d81582338238f769790ef718a',
+            'pretty_version' => 'v15.38.1',
+            'version' => '15.38.1.0',
+            'reference' => '32edc67af119b709d020f93447729afd503fe56a',
             'type' => 'library',
             'install_path' => __DIR__ . '/../webonyx/graphql-php',
             'aliases' => array(),
@@ -40,7 +40,7 @@
         'wp-graphql/wp-graphql' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => 'd38c04188e690858f4676d1d5c029fe7075c5fcb',
+            'reference' => 'a24d6826f51afed4a66cdc69be501371249f736f',
             'type' => 'wordpress-plugin',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

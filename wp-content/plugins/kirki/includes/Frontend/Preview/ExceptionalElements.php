@@ -409,6 +409,7 @@ class ExceptionalElements {
 					'id'        => $this_data['id'],
 					'hamburger' => $hamburger,
 					'showNavigationChildrenOn' => isset($this_data['properties']['navigation']['showNavigationChildrenOn']) ? $this_data['properties']['navigation']['showNavigationChildrenOn'] : 'hover',
+					'version' => isset($this_data['properties']['navigation']['version']) ? $this_data['properties']['navigation']['version'] : null,
 				),
 			)
 		);
@@ -423,8 +424,6 @@ class ExceptionalElements {
 	private function navigation_item_element($this_data, $attributes, $options)
 	{
 		$tag = isset($this_data['properties'], $this_data['properties']['tag']) ? $this_data['properties']['tag'] : 'a';
-
-		$children_markup = $this->construct_children_markup(isset($this_data['children']) ? $this_data['children'] : array(), $options);
 
 		$extra_attributes = '';
 
@@ -471,6 +470,9 @@ class ExceptionalElements {
 
 		$extra_attr = isset($options['inside_navigation']) && $options['inside_navigation'] ? 'kirki-navigation-hide="true"' : '';
 
+		$version = isset($options['navigation']['version']) ? $options['navigation']['version'] : null;
+
+
 		if (isset($options['navigation']['hamburger']) && $options['navigation']['hamburger']) {
 			$extra_attr .= ' kirki-navigation-type="close"';
 		}
@@ -495,6 +497,15 @@ class ExceptionalElements {
 
 			$class = $classMatch[1] ?? null;
 			$data_kirki = $dataMatch[1] ?? null;
+
+
+			if ($version === 'v2') {
+				return "
+							<$tag class='$class' data-kirki='$data_kirki' kirki-menu-wrapper-ul='true'>
+							$children_markup
+							</$tag>
+					 ";
+			}
 
 			return "
 							<div kirki-menu-wrapper-div='true'>
@@ -785,9 +796,24 @@ class ExceptionalElements {
 		if(isset($options['kirki_template_id']) && $options['kirki_template_id']) {
 			$collection_info['post_id'] = $options['kirki_template_id'];
 		}
+		if(isset($options['kirki_utility_page_id']) && $options['kirki_utility_page_id']){
+			$collection_info['post_id'] = $options['kirki_utility_page_id'];
+		}
 		if(isset($options['inside_symbol']) && $options['inside_symbol'] === true){
 			$collection_info['post_id'] = $options['symbol_id'];
 		}
+
+		// Staging preview (?staging_version=N&nonce=...): pass the version on, so "load more",
+		// pagination and filters render the same version. The endpoint checks the nonce again.
+		//phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$staging_version = isset( $_GET['staging_version'] ) ? intval( HelperFunctions::sanitize_text( $_GET['staging_version'] ) ) : false;
+		//phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$nonce = HelperFunctions::sanitize_text( isset( $_GET['nonce'] ) ? $_GET['nonce'] : '' );
+		if ( $staging_version && (int) $collection_info['post_id'] === get_queried_object_id() && wp_verify_nonce( $nonce, 'kirki_preview_staging_nonce' ) ) {
+			$collection_info['staging_version'] = $staging_version;
+			$collection_info['staging_nonce'] = $nonce;
+		}
+
 		return $collection_info;
 	}
 
@@ -1174,6 +1200,8 @@ class ExceptionalElements {
 
 		$str = '';
 
+		$src = esc_url( $src );
+
 		if ( $svg_outer_html ) {
 			$str .= '<img ' . $attributes . ' src="' . $src . '"/>
                <span>' . $svg_outer_html . '</span>';
@@ -1231,10 +1259,86 @@ class ExceptionalElements {
 	 * @return string HTML markup.
 	 */
 	private function generate_symbol_html( $this_data, $attributes, $options = array() ) {
-		$properties        = $this_data['properties'];
-		$symbol_id         = $properties['symbolId'];
-		$symbolElementProp = isset( $properties['symbolElProps'] ) ? $properties['symbolElProps'] : false;
-		$symbol            = Symbol::get_single_symbol( $symbol_id, true, false, $symbolElementProp );
+		$properties             = $this_data['properties'];
+		$symbol_id              = $properties['symbolId'];
+		$symbolElementProp      = isset( $properties['symbolElProps'] ) ? $properties['symbolElProps'] : false;
+		$component_field_values = isset( $properties['componentFieldValues'] ) ? $properties['componentFieldValues'] : false;
+		$master_symbol          = Symbol::get_single_symbol( $symbol_id, true );
+		$master_variants        = $master_symbol && isset( $master_symbol['rootSizeVariant'] )
+			? $master_symbol['rootSizeVariant']
+			: array();
+		$style_ids         = array_merge(
+			isset( $properties['classesIds'] ) ? $properties['classesIds'] : array(),
+			isset( $this_data['styleIds'] ) ? $this_data['styleIds'] : array()
+		);
+		$root_variants     = array();
+
+		foreach ( $style_ids as $style_id ) {
+			if ( ! isset( $this->style_blocks[ $style_id ] ) ) {
+				continue;
+			}
+
+			$style_block = $this->style_blocks[ $style_id ];
+			$is_inherited_root_size = isset( $style_block['symbolRootSize']['source'] )
+				&& 'master' === $style_block['symbolRootSize']['source'];
+
+			if ( $is_inherited_root_size ) {
+				$root_size_overrides             = isset( $style_block['symbolRootSize']['overrides'] )
+					? $style_block['symbolRootSize']['overrides']
+					: array();
+				$style_block['variant']          = Symbol::merge_symbol_root_size_variant(
+					isset( $style_block['variant'] ) ? $style_block['variant'] : array(),
+					$master_variants,
+					$root_size_overrides
+				);
+				$this->style_blocks[ $style_id ] = $style_block;
+				$this->add_to_only_used_style_blocks( $style_block );
+			}
+
+			foreach ( isset( $style_block['variant'] ) ? $style_block['variant'] : array() as $variant_key => $css ) {
+				if ( $is_inherited_root_size ) {
+					$variant_overrides = isset( $root_size_overrides[ $variant_key ] )
+						? $root_size_overrides[ $variant_key ]
+						: array();
+					$override_css      = '';
+					foreach ( $variant_overrides as $property ) {
+						$override_css .= Symbol::get_symbol_root_size_property_css( $css, $property );
+					}
+					$css = $override_css;
+				} else {
+					$css = Symbol::get_symbol_root_size_css( $css );
+				}
+				if ( '' === $css ) {
+					continue;
+				}
+				$root_variants[ $variant_key ] = isset( $root_variants[ $variant_key ] )
+					? $root_variants[ $variant_key ] . $css
+					: $css;
+			}
+		}
+
+		if ( ! empty( $root_variants ) ) {
+			$symbolElementProp = is_array( $symbolElementProp ) ? $symbolElementProp : array();
+			$stored_variants   = isset( $symbolElementProp['__rootStyle']['variant'] )
+				? $symbolElementProp['__rootStyle']['variant']
+				: array();
+			foreach ( $root_variants as $variant_key => $css ) {
+				$stored_variants[ $variant_key ] = isset( $stored_variants[ $variant_key ] )
+					? $stored_variants[ $variant_key ] . $css
+					: $css;
+			}
+			$symbolElementProp['__rootStyle']['variant'] = $stored_variants;
+		}
+		$symbol = Symbol::get_single_symbol(
+			$symbol_id,
+			true,
+			false,
+			$symbolElementProp,
+			array(),
+			true,
+			$component_field_values,
+			true
+		);
 
 		if ( ! $symbol ) {
 			return '';
@@ -1247,16 +1351,8 @@ class ExceptionalElements {
 		$options['symbol_id'] = $symbol_id;
 		$options['inside_symbol'] = true;
 
-		$s           = HelperFunctions::rec_update_data_id_then_return_new_html( $symbol_data['data'], $symbol_data['styleBlocks'], $symbol_data['root'], $options );
-		$fonts_links = '';
-		if ( isset( $symbol_data['customFonts'] ) ) {
-			foreach ( $symbol_data['customFonts'] as $key => $f ) {
-				if ( isset( $f['fontUrl'] ) ) {
-					$fonts_links .= HelperFunctions::getFontsHTMLMarkup( $f );
-				}
-			}
-		}
-		return '<div ' . $attributes . '>' . $fonts_links . $s . '</div>';
+		$s = HelperFunctions::rec_update_data_id_then_return_new_html( $symbol_data['data'], $symbol_data['styleBlocks'], $symbol_data['root'], $options );
+		return '<div data-kirki-component-wrapper="true" ' . $attributes . '>' . $s . '</div>';
 	}
 
 	/**

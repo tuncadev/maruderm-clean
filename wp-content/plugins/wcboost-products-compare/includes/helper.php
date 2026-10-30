@@ -38,25 +38,41 @@ class Helper {
 	 */
 	public static function can_user_view_site() {
 		// If WooCommerce's Coming Soon classes don't exist, assume site is viewable.
-		if ( ! class_exists( 'Automattic\WooCommerce\Internal\ComingSoon\ComingSoonHelper' ) ) {
+		if ( ! class_exists( 'Automattic\WooCommerce\Internal\ComingSoon\ComingSoonHelper' ) || ! function_exists( 'wc_get_container' ) ) {
 			return true;
 		}
 
-		// Check if Launch Your Store feature is enabled.
-		if ( class_exists( 'Automattic\WooCommerce\Admin\Features\Features' ) ) {
-			if ( ! \Automattic\WooCommerce\Admin\Features\Features::is_enabled( 'launch-your-store' ) ) {
-				return true;
-			}
+		// The 'launch-your-store' feature flag was retired in WooCommerce 11.1.0,
+		// where core also stopped gating the coming soon mode on it.
+		if (
+			defined( 'WC_VERSION' ) && version_compare( WC_VERSION, '11.1.0', '<' )
+			&& class_exists( 'Automattic\WooCommerce\Admin\Features\Features' )
+			&& ! \Automattic\WooCommerce\Admin\Features\Features::is_enabled( 'launch-your-store' )
+		) {
+			return true;
 		}
 
 		// Initialize coming soon helper.
-		$coming_soon_helper = wc_get_container()->get( \Automattic\WooCommerce\Internal\ComingSoon\ComingSoonHelper::class );
+		try {
+			$coming_soon_helper = wc_get_container()->get( \Automattic\WooCommerce\Internal\ComingSoon\ComingSoonHelper::class );
+		} catch ( \Throwable $e ) {
+			return true;
+		}
+
+		if ( ! $coming_soon_helper instanceof \Automattic\WooCommerce\Internal\ComingSoon\ComingSoonHelper ) {
+			return true;
+		}
 
 		if ( $coming_soon_helper->is_site_live() ) {
 			return true;
 		}
 
 		if ( current_user_can( 'manage_woocommerce' ) ) {
+			return true;
+		}
+
+		// Coming soon mode does not apply to 404 pages when it is limited to store pages.
+		if ( $coming_soon_helper->is_store_coming_soon() && is_404() ) {
 			return true;
 		}
 

@@ -9,15 +9,18 @@ use Kirki\App\Http\Controllers\Api\PageController;
 use Kirki\App\Http\Controllers\Api\FormController;
 use Kirki\App\Http\Controllers\Api\CollectionController;
 use Kirki\App\Http\Controllers\Api\CollaborationCommentController;
+use Kirki\App\Http\Controllers\Api\BroadcastingController;
 use Kirki\App\Http\Controllers\Api\CollaborationController;
+use Kirki\App\Http\Middlewares\AdminAccessMiddleware;
+use Kirki\App\Http\Middlewares\BuilderAccessMiddleware;
 use Kirki\App\Http\Middlewares\EditAccessMiddleware;
-use Kirki\App\Http\Middlewares\FullAccessMiddleware;
 use Kirki\App\Http\Controllers\Api\CollectionItemController;
 use Kirki\App\Http\Controllers\Api\EditorController;
 use Kirki\App\Http\Controllers\Api\GlobalDataController;
 use Kirki\App\Http\Controllers\Api\PageSettingsController;
 use Kirki\App\Http\Controllers\Api\PostController;
 use Kirki\App\Http\Controllers\Api\UserController;
+use Kirki\App\Http\Middlewares\VerifyRestNonceMiddleware;
 use Kirki\App\Http\Middlewares\ViewAccessMiddleware;
 use Kirki\App\Http\Middlewares\ViewOrPreviewMiddleware;
 use Kirki\Framework\Http\Request;
@@ -63,6 +66,7 @@ Route::group([
     Route::put('/walkthrough-shown-state', [UserController::class, 'set_walkthrough_state']);
 
     Route::post('/collaboration-actions', [CollaborationController::class, 'save_actions']);
+    Route::post('/broadcasting/auth', [BroadcastingController::class, 'authenticate']);
 
     Route::get('/validate-wp-post-slug', [PostController::class, 'validate_slug']);
     Route::post('/global-styles', [GlobalDataController::class, 'save_global_styles']);
@@ -70,7 +74,7 @@ Route::group([
 
 Route::group([
     'middleware' => [
-        FullAccessMiddleware::class
+        BuilderAccessMiddleware::class
     ]
 ], function () {
     Route::post('/pages', [PageController::class, 'save']);
@@ -82,12 +86,19 @@ Route::group([
     Route::post('/pages/{page_id}/duplicate', [PageController::class, 'duplicate'])->where('page_id', '[\d]+');
     Route::delete('/pages/{page_id}', [PageController::class, 'delete'])->where('page_id', '[\d]+');
     Route::put('/pages/{page_id}/settings', [PageSettingsController::class, 'update_page_settings'])->where('page_id', '[\d]+');
-    Route::put('/custom-code-data', [PageSettingsController::class, 'update_custom_codes']);
     Route::get('/wp-posts/{post_id}', [PageController::class, 'get_wp_single_post'])->where('post_id', '[\d]+');
 
     Route::post('/back-to-kirki-editor', [EditorController::class, 'back_to_kirki_editor']);
     Route::post('/back-to-wordpress-editor', [EditorController::class, 'back_to_wordpress_editor']);
 
+    Route::put('/custom-code-data', [PageSettingsController::class, 'update_custom_codes']);
+});
+
+Route::group([
+    'middleware' => [
+        AdminAccessMiddleware::class
+    ]
+], function () {
     // Global data routes
     Route::put('/global-custom-fonts', [GlobalDataController::class, 'update_custom_fonts']);
     Route::post('/download-google-font-offline', [GlobalDataController::class, 'download_google_font_offline']);
@@ -174,4 +185,4 @@ Route::group(['middleware' => EditAccessMiddleware::class], function () {
 });
 
 // Front-end form submission
-Route::post('/frontend/form', [FormController::class, 'store']);
+Route::post('/frontend/form', [FormController::class, 'store'])->middleware(VerifyRestNonceMiddleware::class);
