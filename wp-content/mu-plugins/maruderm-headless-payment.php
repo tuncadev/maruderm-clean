@@ -2,7 +2,7 @@
 /**
  * Headless payment support: exposes the BACS bank account publicly (the same
  * data WooCommerce's own thank-you page/emails already show every customer)
- * and redirects HUTKO's hosted-page return flow to the Next.js frontend
+ * and redirects the HUTKO and NovaPay hosted-page return flow to the Next.js frontend
  * instead of WooCommerce's classic checkout/order-received page.
  *
  * @package Maruderm
@@ -14,7 +14,7 @@ if (! defined('ABSPATH')) {
 
 add_action('rest_api_init', 'maruderm_register_payment_routes');
 add_action('woocommerce_store_api_checkout_update_order_from_request', 'maruderm_store_checkout_language', 10, 2);
-add_filter('woocommerce_get_return_url', 'maruderm_hutko_return_url', 10, 2);
+add_filter('woocommerce_get_return_url', 'maruderm_online_payment_return_url', 10, 2);
 add_filter('wc_gateway_oplata_payment_params', 'maruderm_hutko_payment_params', 10, 2);
 
 function maruderm_store_checkout_language(WC_Order $order, WP_REST_Request $request): void
@@ -83,9 +83,9 @@ function maruderm_handle_get_bacs_account(): WP_REST_Response
     ]);
 }
 
-function maruderm_hutko_return_url(string $return_url, $order): string
+function maruderm_online_payment_return_url(string $return_url, $order): string
 {
-    if (! $order instanceof WC_Order || $order->get_payment_method() !== 'hutko') {
+    if (! $order instanceof WC_Order || ! in_array($order->get_payment_method(), ['hutko', 'novapay-gateway'], true)) {
         return $return_url;
     }
 
