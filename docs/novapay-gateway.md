@@ -24,7 +24,16 @@ failed on expired/failed. Success returns to the Next.js
 (`maruderm-headless-payment.php`); failures go to `/checkout/payment/declined`.
 NovaPay posts status changes to `<site_url>/?wc-api=novapay-gateway`.
 
-NovaPay issues fiscal receipts for these payments; Checkbox is not used for them.
+The plugin marks a paid session with `update_status('processing')` only, so
+`class-payment-completion.php` fires `woocommerce_payment_complete` once per order
+(guard meta `_maruderm_novapay_payment_completed`). Like HUTKO, the order then moves
+to KeyCRM stage 20 Paid and the KeyCRM payment is marked paid, which starts the
+prepaid TTN triggers.
+
+KeyCRM: `novapay-gateway` maps to payment method 12 «Оплата карткою Visa/MasterCard»
+(HUTKO uses 2), so automations can tell the two apart. NovaPay does not issue fiscal
+receipts (owner 2026-10-30): KeyCRM/Checkbox fiscalizes website payments of method 12.
+HUTKO issues its own receipts and must stay outside that automation.
 
 Production rollout: activate the plugin, add the variables and key file on the
-server, then map `novapay-gateway` to a KeyCRM payment method in woo-keycrm.
+server, then map `novapay-gateway` to KeyCRM method 12 in woo-keycrm.
