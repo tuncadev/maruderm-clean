@@ -1,0 +1,32 @@
+name: CRM webhook safety
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'wp-content/mu-plugins/maruderm-crm-order-webhooks.php'
+      - 'wp-content/mu-plugins/maruderm-crm-order-webhooks/**'
+      - 'scripts/test-crm-order-webhooks.php'
+      - '.github/workflows/crm-webhook-checks.yml'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: Lint and test without WordPress or database access
+        run: |
+          set -euo pipefail
+          php -l wp-content/mu-plugins/maruderm-crm-order-webhooks.php
+          for file in wp-content/mu-plugins/maruderm-crm-order-webhooks/*.php; do php -l "$file"; done
+          php scripts/test-crm-order-webhooks.php
