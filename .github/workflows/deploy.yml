@@ -17,6 +17,20 @@ jobs:
     timeout-minutes: 10
 
     steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      - name: Validate the dormant CRM webhook plugin
+        run: |
+          set -euo pipefail
+          php -l wp-content/mu-plugins/maruderm-crm-order-webhooks.php
+          for file in wp-content/mu-plugins/maruderm-crm-order-webhooks/*.php; do php -l "$file"; done
+          php scripts/test-crm-order-webhooks.php
+
       - name: Configure SSH
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -78,9 +92,9 @@ jobs:
 
           cd "${DEPLOY_PATH}"
 
-          # Nginx serves static files before Apache; protect their filesystem access too.
-          chmod 700 .git
-          if [ -f .env ]; then chmod 600 .env; fi
+          # Verify the existing protections; code publication does not authorize changing security settings.
+          test "$(stat -c '%a' .git)" = "700"
+          if [ -f .env ]; then test "$(stat -c '%a' .env)" = "600"; fi
 
           test "$(git branch --show-current)" = "master"
           test "$(git remote get-url origin)" = "git@github.com:tuncadev/maruderm-clean.git"
@@ -92,27 +106,22 @@ jobs:
           fi
 
           before_commit=$(git rev-parse HEAD)
+          git fetch origin master
+          # Refuse to overwrite a host-local ignored file newly introduced by the release.
+          git diff --name-only --diff-filter=A HEAD..FETCH_HEAD | while IFS= read -r path; do
+            if { [ -e "$path" ] || [ -L "$path" ]; } && ! git ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
+              echo "A host-local file conflicts with the release; refusing deployment." >&2
+              exit 1
+            fi
+          done
           git pull --ff-only origin master
           after_commit=$(git rev-parse HEAD)
-
-          # Keep host-local security rules outside WordPress's generated section.
-          umask 077
-          security_backup=/home/citymody/maruderm.com.ua/shared/security-backups
-          mkdir -p "$security_backup"
-          cp -p .htaccess "$security_backup/htaccess-before-${after_commit}"
-          security_temp=$(mktemp .htaccess.security.XXXXXX)
-          cat scripts/production-security.conf > "$security_temp"
-          printf '\n' >> "$security_temp"
-          sed '/^# BEGIN Maruderm security$/,/^# END Maruderm security$/d' .htaccess >> "$security_temp"
-          chmod 644 "$security_temp"
-          mv "$security_temp" .htaccess
 
           printf 'before_commit=%s\n' "${before_commit}"
           printf 'after_commit=%s\n' "${after_commit}"
 
-          command -v wp >/dev/null 2>&1
-          wp --path="${DEPLOY_PATH}" eval-file scripts/migrate-sunscreen-category-slugs.php
-          wp --path="${DEPLOY_PATH}" cache flush
+          # No WordPress bootstrap, category migration, cache flush, webhook registration or database operation.
+          # Webhook activation is a separate explicitly approved operator action after the CRM receiver is ready.
           REMOTE
 
       - name: Reject public access to private files
