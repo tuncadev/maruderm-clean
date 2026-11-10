@@ -13,6 +13,8 @@ if (! defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/maruderm-headless-pricing.php';
+
 add_action('graphql_register_types', 'maruderm_register_catalog_graphql');
 
 function maruderm_register_catalog_graphql(): void
@@ -45,6 +47,8 @@ function maruderm_register_catalog_graphql(): void
             'imageAlt' => ['type' => 'String'],
             'priceHtml' => ['type' => 'String'],
             'price' => ['type' => 'Float'],
+            'regularPrice' => ['type' => 'Float'],
+            'currency' => ['type' => 'String'],
             'categoryLabel' => ['type' => 'String'],
             'categorySlugs' => ['type' => ['list_of' => 'String']],
             'skinTypeSlugs' => ['type' => ['list_of' => 'String']],
@@ -262,7 +266,9 @@ function maruderm_map_catalog_product(
             $presentation instanceof \WP_Post ? $presentation->post_title : $product->get_name()
         ),
         'priceHtml' => $translator->html($product->get_price_html(), $language),
-        'price' => $product->is_in_stock() ? (float) $product->get_price() : null,
+        'price' => Maruderm_Headless_Pricing::amount($product),
+        'regularPrice' => Maruderm_Headless_Pricing::amount($product, true),
+        'currency' => get_woocommerce_currency(),
         'categoryLabel' => $categoryLabel,
         'categorySlugs' => $taxonomyResolver->productTermSlugs($product, 'product_cat', $language),
         'skinTypeSlugs' => $taxonomyResolver->productTermSlugs($product, 'pa_skin_type', $language),

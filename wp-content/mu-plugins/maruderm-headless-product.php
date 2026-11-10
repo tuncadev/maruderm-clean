@@ -15,6 +15,8 @@ if (! defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/maruderm-headless-pricing.php';
+
 add_action('graphql_register_types', 'maruderm_register_product_graphql');
 
 function maruderm_register_product_graphql(): void
@@ -49,6 +51,9 @@ function maruderm_register_product_graphql(): void
             'url' => ['type' => 'String'],
             'sku' => ['type' => 'String'],
             'priceHtml' => ['type' => 'String'],
+            'price' => ['type' => 'Float'],
+            'regularPrice' => ['type' => 'Float'],
+            'currency' => ['type' => 'String'],
             'lead' => ['type' => 'String'],
             'descriptionHtml' => ['type' => 'String'],
             'inStock' => ['type' => 'Boolean'],
@@ -157,6 +162,9 @@ function maruderm_resolve_product(string $slug, string $language = 'uk'): ?array
             : $product->get_permalink(),
         'sku' => trim($product->get_sku()),
         'priceHtml' => $translator->html($product->get_price_html(), $language),
+        'price' => Maruderm_Headless_Pricing::amount($product),
+        'regularPrice' => Maruderm_Headless_Pricing::amount($product, true),
+        'currency' => get_woocommerce_currency(),
         'lead' => $lead,
         'descriptionHtml' => wpautop($description),
         'inStock' => $product->is_in_stock(),
