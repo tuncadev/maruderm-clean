@@ -34,7 +34,12 @@ manual-packing tag 7. The marketplace must be in confirmed/assembling stage 2 an
 not fulfillment. Missing/unknown item dimensions, weights, SKU identity, fractional quantities, oversized
 packing, partial/multiple payments and a conflicting manual box tag require review.
 
-Both systems must agree on order identity, total and SKU quantities. Exactly one uncanceled full UAH payment
+Both systems must agree on order identity, goods amount and SKU quantities. Rozetka's `cost_with_discount`
+includes its delivery fee: it must equal the CRM total plus the explicit nonnegative `delivery.cost`.
+The recipient's `amount` and the single full UAH payment must equal the CRM goods total. Missing or invalid
+amounts require review; delivery is never assumed to be free. For order 46, this means **615 + 49 = 664 UAH**.
+COD and declared insurance value cover the goods only, excluding the Rozetka delivery fee.
+Exactly one uncanceled full UAH payment
 is supported. Paid requires both CRM and Rozetka payment confirmation; it creates no COD. Unpaid COD requires
 CRM method 6/13, explicit Rozetka `payment_type=cash`, no paid marketplace state and branch COD support.
 The complete unpaid amount is used; unknown or mixed payment cases fail closed.
