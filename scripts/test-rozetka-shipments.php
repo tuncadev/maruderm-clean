@@ -21,7 +21,7 @@ function fixture(): array {
         ]];
 }
 function market(): array { return ['id' => 909923847, 'status' => 2, 'changed' => 'stable', 'ttn' => '', 'cost_with_discount' => 1050,
-    'payment_type' => 'cash', 'payment_status' => 'Оплачено', 'total_quantity' => 2, 'delivery' => ['delivery_service_id' => 1],
+    'payment_type' => 'cash', 'payment_status' => 'Оплачено', 'total_quantity' => 2, 'delivery' => ['delivery_service_id' => 1, 'cost' => '0.00'],
     'purchases' => [['quantity' => 1, 'item' => ['article' => 'A']], ['quantity' => 1, 'item' => ['article' => 'B']]]]; }
 function settings(): array { return ['sender' => ['type' => 'natural', 'city' => 'city', 'department' => 'branch', 'address' => 'address', 'name' => 'sender', 'phones' => ['phone'], 'carrier' => 1]]; }
 function recipient(): array { return ['amount' => 1050, 'deliveryType' => 'W2W', 'departmentId' => 'branch', 'isReturnMoneyAllowed' => true]; }
@@ -30,9 +30,31 @@ $p = $policy::payload(fixture(), market(), settings(), recipient());
 check($p['params'] === ['weight' => 0.46, 'length' => 25, 'width' => 17, 'height' => 9], 'Kilograms preserved and big box selected for long item');
 check($p['has_paid'] && $p['cost'] === 0, 'Paid Apple Pay never creates COD');
 check($p['payer'] === 'sender' && $p['carrier'] === 1 && $p['places'] === 1, 'Documented Marketplace contract');
+// Order #46: Google Pay covers goods; Rozetka adds its delivery fee to the marketplace total.
+$paidOrder = fixture(); $paidOrder['grand_total'] = 615;
+$paidOrder['payments'][0]['amount'] = 615; $paidOrder['payments'][0]['payment_method_id'] = 14;
+$paidMarket = market(); $paidMarket['cost_with_discount'] = '664.00';
+$paidMarket['delivery']['cost'] = '49.00'; $paidMarket['payment_type'] = 'google_pay';
+$paidRecipient = recipient(); $paidRecipient['amount'] = '615.00';
+$p = $policy::payload($paidOrder, $paidMarket, settings(), $paidRecipient);
+check($p['has_paid'] && $p['cost'] === 0 && $p['declared_insurance_cost'] === 615,
+    'Paid Google Pay with separate delivery creates no COD and insures goods only');
+foreach (['missing_delivery', 'invalid_delivery', 'negative_delivery', 'excess_delivery', 'wrong_total', 'wrong_recipient', 'wrong_payment'] as $mode) {
+    $o = $paidOrder; $rz = $paidMarket; $r = $paidRecipient;
+    if ($mode === 'missing_delivery') { unset($rz['delivery']['cost']); }
+    if ($mode === 'invalid_delivery') { $rz['delivery']['cost'] = 'unknown'; }
+    if ($mode === 'negative_delivery') { $rz['delivery']['cost'] = '-49.00'; }
+    if ($mode === 'excess_delivery') { $rz['delivery']['cost'] = '665.00'; }
+    if ($mode === 'wrong_total') { $rz['cost_with_discount'] = '665.00'; }
+    if ($mode === 'wrong_recipient') { $r['amount'] = '664.00'; }
+    if ($mode === 'wrong_payment') { $o['payments'][0]['amount'] = 664; }
+    blocked(fn() => $policy::payload($o, $rz, settings(), $r), 'Paid delivery reconciliation ' . $mode);
+}
 $o = fixture(); $o['payment_status'] = 'not_paid'; $o['payments'][0]['status'] = 'not_paid'; $o['payments'][0]['payment_method_id'] = 13;
 $rz = market(); $rz['payment_status'] = 'Не оплачено';
 check($policy::payload($o, $rz, settings(), recipient())['cost'] === 1050, 'Explicit unpaid COD amount');
+$rz['cost_with_discount'] = '1099.00'; $rz['delivery']['cost'] = '49.00';
+check($policy::payload($o, $rz, settings(), recipient())['cost'] === 1050, 'COD collects goods without adding Rozetka delivery fee');
 $rz['payment_status'] = null;
 check($policy::payload($o, $rz, settings(), recipient())['cost'] === 1050, 'Observed cash-on-receipt null online payment status');
 $rz['payment_type'] = 'card';

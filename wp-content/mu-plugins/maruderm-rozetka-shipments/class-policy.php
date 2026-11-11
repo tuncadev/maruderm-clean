@@ -24,9 +24,12 @@ final class Maruderm_Rozetka_Shipment_Policy
             || empty($recipient['departmentId']) || (int) ($rz['delivery']['delivery_service_id'] ?? 0) !== 1) {
             throw new RuntimeException('Потрібне підтверджене замовлення Rozetka з доставкою у відділення');
         }
-        $total = (int) round((float) ($o['grand_total'] ?? 0) * 100);
-        if ($total <= 0 || $total !== (int) round((float) ($rz['cost_with_discount'] ?? 0) * 100)
-            || $total !== (int) round((float) ($recipient['amount'] ?? 0) * 100)) {
+        $total = self::amountInCents($o['grand_total'] ?? null);
+        $marketTotal = self::amountInCents($rz['cost_with_discount'] ?? null);
+        $deliveryCost = self::amountInCents($rz['delivery']['cost'] ?? null);
+        // Rozetka's order total includes its delivery fee; the seller payment and recipient amount cover goods.
+        if ($total <= 0 || $marketTotal !== $total + $deliveryCost
+            || $total !== self::amountInCents($recipient['amount'] ?? null)) {
             throw new RuntimeException('Суми замовлення не збігаються');
         }
         $payments = array_values(array_filter($o['payments'] ?? [], fn($p) => ($p['status'] ?? '') !== 'canceled'));
@@ -102,5 +105,14 @@ final class Maruderm_Rozetka_Shipment_Policy
             'cost' => $paid ? 0 : $total / 100, 'carrier' => 1,
             'is_insurance_enabled' => (bool) ($settings['is_active_insurance'] ?? false),
             'declared_insurance_cost' => $total / 100];
+    }
+
+    private static function amountInCents(mixed $amount): int
+    {
+        if (! is_numeric($amount) || ! is_finite((float) $amount)
+            || (float) $amount < 0 || (float) $amount >= PHP_INT_MAX / 100) {
+            throw new RuntimeException('Суми замовлення не збігаються');
+        }
+        return (int) round((float) $amount * 100);
     }
 }
