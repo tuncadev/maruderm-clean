@@ -7,7 +7,7 @@ final class Maruderm_Eva_Order_Mapper
     private const POINT_LABELS = ['novaposhta_warehouse' => 'Відділення №', 'novaposhta_packstation' => 'Поштомат №'];
 
     /**
-     * @param array $offers KeyCRM offers keyed by SKU, each with product.name (English by project rule).
+     * @param array $offers KeyCRM offers keyed by SKU, enriched with verified WooCommerce order_name_uk.
      * @throws RuntimeException when the order cannot be represented without guessing.
      */
     public static function payload(array $eva, array $offers): array
@@ -33,8 +33,11 @@ final class Maruderm_Eva_Order_Mapper
             if ($sku === '' || $quantity < 1 || $price <= 0 || ! is_array($offer)) {
                 throw new RuntimeException('Товар EVA не знайдено в KeyCRM за артикулом ' . $sku);
             }
-            $name = trim((string) ($offer['product']['name'] ?? ''));
-            if ($name === '') { throw new RuntimeException('У KeyCRM немає назви товару ' . $sku); }
+            // Owner 2026-11-12: order lines use Ukrainian; the linked CRM catalog remains English.
+            $name = trim((string) ($offer['order_name_uk'] ?? ''));
+            if ($name === '' || ! preg_match('/[А-Яа-яІіЇїЄєҐґ]/u', $name)) {
+                throw new RuntimeException('Немає перевіреної української назви товару ' . $sku);
+            }
             $products[] = ['sku' => $sku, 'name' => $name, 'price' => $price, 'quantity' => $quantity];
             $total += $price * $quantity;
         }
