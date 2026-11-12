@@ -40,7 +40,7 @@ buyer confirmation within 48 h, ship within 72 h; missed deadlines auto-cancel w
 - Delivery stages 10/12/19 in KeyCRM come from the existing carrier synchronizer and KeyCRM delivery rules.
 - The store accepts cash on delivery only; NovaPay pays the seller directly. LiqPay orders and deliveries other than a Nova Poshta
   branch or parcel locker (courier, Ukrposhta, Meest) are not imported and appear for manual handling.
-- New KeyCRM lines use the KeyCRM catalog name (English by project rule) found by SKU; an unknown SKU blocks import.
+- Owner clarification 2026-11-12: new KeyCRM order lines use the published Ukrainian WooCommerce sellable name matched by exact SKU. Both the active KeyCRM offer and Ukrainian WooCommerce match must be unique; missing, ambiguous or nonlocalized names block import. English KeyCRM catalog names remain unchanged. Existing orders are not renamed.
 - SMS triggers 11/12 are scoped to sources 2/3/7 and do not fire for source 9.
 
 Production: push enabled by the owner on 2026-10-21 (first push: EVA 8-083147915 → 12 with TTN). Push to EVA is off by default (`maruderm_eva_order_sync_push_enabled`): managers create the TTN in KeyCRM and

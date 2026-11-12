@@ -12,6 +12,16 @@ function check(bool $ok, string $name): void {
     if (! $ok) { throw new RuntimeException($name); }
 }
 function get_option($name, $default = false) { return $GLOBALS['options'][$name] ?? $default; }
+class WC_Product {
+    public function __construct(private int $id) {}
+    public function get_sku($context = '') { return '8682397030758'; }
+    public function get_parent_id() { return $GLOBALS['wc_parent'] ?? 0; }
+    public function get_name($context = '') { return $GLOBALS['wc_name'] ?? 'Відновлювальний крем'; }
+}
+function get_posts($args) { return $GLOBALS['wc_ids'] ?? [100, 101]; }
+function wc_get_product($id) { return new WC_Product($id); }
+function pll_get_post_language($id, $field = '') { return $id === 101 ? 'ru' : 'uk'; }
+function get_post_status($id) { return $GLOBALS['wc_parent_status'] ?? 'publish'; }
 function update_option($name, $value, $autoload = null) { $GLOBALS['options'][$name] = $value; return true; }
 function add_option($name, $value, $d = '', $a = null) { if (isset($GLOBALS['options'][$name])) { return false; } $GLOBALS['options'][$name] = $value; return true; }
 function wp_generate_uuid4() { return 'lock'; }
@@ -50,7 +60,7 @@ function crm(int $id = 36, int $status = 8, string $uuid = '', string $ttn = '')
         'products' => [['sku' => '8682397030758', 'quantity' => 1, 'offer' => ['sku' => '8682397030758']]],
         'payments' => [['id' => 500 + $id, 'amount' => 615, 'source_currency' => 'UAH', 'payment_method_id' => 6, 'status' => 'not_paid', 'is_expense' => false]]];
 }
-$offers = ['8682397030758' => ['sku' => '8682397030758', 'product' => ['name' => 'Repair Cream']]];
+$offers = ['8682397030758' => ['sku' => '8682397030758', 'product' => ['name' => 'Repair Cream'], 'order_name_uk' => 'Відновлювальний крем']];
 
 // Policy.
 $now = strtotime('2026-10-20T10:00:00Z');
@@ -91,12 +101,32 @@ check(isset($d($wrong, eva())['identity_error']), 'Other sources isolated');
 // Mapper.
 $p = Maruderm_Eva_Order_Mapper::payload(eva(), $offers);
 check($p['source_id'] === 9 && $p['source_uuid'] === '8-1', 'Source identity');
-check($p['products'] === [['sku' => '8682397030758', 'name' => 'Repair Cream', 'price' => 615.0, 'quantity' => 1]], 'English KeyCRM name and EVA price');
+check($p['products'] === [['sku' => '8682397030758', 'name' => 'Відновлювальний крем', 'price' => 615.0, 'quantity' => 1]], 'Verified Ukrainian order name and EVA price, not English catalog or EVA title');
 check($p['shipping']['warehouse_ref'] === 'wh-ref' && $p['shipping']['delivery_service_id'] === 1 && $p['shipping']['shipping_receive_point'] === 'Відділення №23', 'Nova Poshta branch');
 check($p['payments'][0]['payment_method_id'] === 6 && $p['payments'][0]['status'] === 'not_paid', 'COD unpaid');
 check($p['ordered_at'] === '2026-10-20 08:00:00' && $p['buyer']['full_name'] === 'Коваль Олена', 'UTC date and name');
 check(str_starts_with(Maruderm_Eva_Order_Mapper::payload(eva('8-1', 1, ['shipping' => ['method' => 'novaposhta_packstation']]), $offers)['shipping']['shipping_receive_point'], 'Поштомат'), 'Parcel locker');
 $throws = function (array $order, array $o) { try { Maruderm_Eva_Order_Mapper::payload($order, $o); return false; } catch (RuntimeException $e) { return true; } };
+foreach (['', 'Repair Cream'] as $invalidName) {
+    $invalidOffers = $offers;
+    $invalidOffers['8682397030758']['order_name_uk'] = $invalidName;
+    check($throws(eva(), $invalidOffers), 'Missing or English-only Ukrainian name blocks import');
+}
+$resolver = new ReflectionMethod(Maruderm_Eva_Order_Synchronizer::class, 'ukrainianName');
+$syncForNames = new Maruderm_Eva_Order_Synchronizer();
+check($resolver->invoke($syncForNames, '8682397030758') === 'Відновлювальний крем', 'Russian SKU twin excluded');
+foreach ([[], [100, 102]] as $ids) {
+    $GLOBALS['wc_ids'] = $ids;
+    try { $resolver->invoke($syncForNames, '8682397030758'); check(false, 'Missing or duplicate Ukrainian SKU must block'); }
+    catch (RuntimeException $e) { check(true, 'Missing or duplicate Ukrainian SKU blocked'); }
+}
+$GLOBALS['wc_ids'] = [100];
+$GLOBALS['wc_parent'] = 200;
+check($resolver->invoke($syncForNames, '8682397030758') === 'Відновлювальний крем', 'Variation uses parent language');
+$GLOBALS['wc_parent_status'] = 'draft';
+try { $resolver->invoke($syncForNames, '8682397030758'); check(false, 'Draft parent must block'); }
+catch (RuntimeException $e) { check(true, 'Draft parent blocked'); }
+unset($GLOBALS['wc_ids'], $GLOBALS['wc_parent'], $GLOBALS['wc_parent_status']);
 check($throws(eva(), []), 'Unknown SKU never becomes a one-off product');
 foreach (['ukrposhta_postoffice', 'novaposhta_doors', 'meestexpress_warehouse'] as $m) {
     check($throws(eva('8-1', 1, ['shipping' => ['method' => $m]]), $offers), "$m requires manual handling");
@@ -170,6 +200,7 @@ final class Fixture {
         if ($method === 'POST') {
             $id = $this->nextId++;
             $this->crm[$id] = crm($id, 1, $body['source_uuid']);
+            $this->crm[$id]['products'] = $body['products'];
             return ['id' => $id];
         }
         if (preg_match('#^/order/(\d+)/payment/(\d+)$#', $path, $m)) {
@@ -314,4 +345,16 @@ check($f->crm[40]['payments'][0]['status'] === 'paid' && $f->crm[40]['status_id'
 check(count($f->writes) === 1 && $f->writes[0][2] === '/order/40/payment/540', 'Only existing payment updated, no order, TTN or fiscal operation');
 $s->sync($f, false);
 check(count($f->writes) === 1, 'Payment-control retry is idempotent');
+$wrongNameClient = new class {
+    public function crm($method, $path, $body = null) {
+        $order = ['id' => 100, 'source_id' => 9, 'source_uuid' => '8-1', 'grand_total' => 615.0,
+            'products' => [['sku' => '8682397030758', 'name' => 'Repair Cream']]];
+        return str_starts_with($path, '/order?') ? ['data' => [$order]] : $order;
+    }
+};
+$create = new ReflectionMethod(Maruderm_Eva_Order_Synchronizer::class, 'create');
+try {
+    $create->invoke(new Maruderm_Eva_Order_Synchronizer(), $wrongNameClient, Maruderm_Eva_Order_Mapper::payload(eva(), $offers));
+    check(false, 'English name in CRM read-back must be reported');
+} catch (RuntimeException $e) { check(str_contains($e->getMessage(), 'розбіжностями'), 'Read-back detects name mismatch despite correct SKU and total'); }
 echo "EVA order sync: {$checks} checks passed\n";

@@ -273,9 +273,36 @@ final class Maruderm_Eva_Order_Synchronizer
             if ($sku === '' || isset($offers[$sku])) { continue; }
             $found = array_values(array_filter($client->crm('GET', '/offers?limit=5&include=product&filter[sku]=' . rawurlencode($sku))['data'] ?? [],
                 fn($o) => (string) ($o['sku'] ?? '') === $sku && empty($o['is_archived'])));
-            if (count($found) === 1) { $offers[$sku] = $found[0]; }
+            if (count($found) === 1) {
+                $offers[$sku] = $found[0];
+                $offers[$sku]['order_name_uk'] = $this->ukrainianName($sku);
+            }
         }
         return $offers;
+    }
+
+    /** Resolve the published Ukrainian sellable by exact SKU, independently of the current admin language. */
+    private function ukrainianName(string $sku): string
+    {
+        if (! function_exists('pll_get_post_language') || ! function_exists('wc_get_product')) {
+            throw new RuntimeException('Для українських назв потрібні WooCommerce та Polylang');
+        }
+        $ids = get_posts(['post_type' => ['product', 'product_variation'], 'post_status' => 'publish',
+            'fields' => 'ids', 'numberposts' => -1, 'suppress_filters' => true,
+            'meta_query' => [['key' => '_sku', 'value' => $sku, 'compare' => '=']]]);
+        $names = [];
+        foreach ($ids as $id) {
+            $product = wc_get_product($id);
+            if (! $product instanceof WC_Product || trim($product->get_sku('edit')) !== $sku) { continue; }
+            $parentId = $product->get_parent_id();
+            if (pll_get_post_language($parentId ?: $id, 'slug') !== 'uk') { continue; }
+            if ($parentId && get_post_status($parentId) !== 'publish') { continue; }
+            $names[] = trim($product->get_name('edit'));
+        }
+        if (count($names) !== 1) {
+            throw new RuntimeException('Немає однозначного українського товару WooCommerce за артикулом ' . $sku);
+        }
+        return $names[0];
     }
 
     /** KeyCRM rejects a duplicate source_uuid, and an uncertain outcome is resolved by the next run's lookup. */
@@ -289,7 +316,11 @@ final class Maruderm_Eva_Order_Synchronizer
         sort($skus);
         $expected = array_column($payload['products'], 'sku');
         sort($expected);
-        if ($skus !== $expected || abs((float) ($verified['grand_total'] ?? 0) - (float) $payload['payments'][0]['amount']) > 0.009) {
+        $names = array_map(fn($p) => [(string) ($p['offer']['sku'] ?? $p['sku'] ?? ''), (string) ($p['name'] ?? '')], $verified['products'] ?? []);
+        $expectedNames = array_map(fn($p) => [$p['sku'], $p['name']], $payload['products']);
+        sort($names);
+        sort($expectedNames);
+        if ($skus !== $expected || $names !== $expectedNames || abs((float) ($verified['grand_total'] ?? 0) - (float) $payload['payments'][0]['amount']) > 0.009) {
             throw new RuntimeException('Замовлення KeyCRM #' . (int) $created['id'] . ' створено з розбіжностями: перевірте вручну');
         }
         wc_get_logger()->info(sprintf('EVA %s → KeyCRM #%d created', $payload['source_uuid'], (int) $created['id']), ['source' => self::LOG]);
