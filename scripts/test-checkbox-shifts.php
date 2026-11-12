@@ -5,9 +5,12 @@ define('WP_CONTENT_DIR', dirname(__DIR__) . '/tmp/checkbox-test-content');
 require_once ABSPATH . 'wp-content/mu-plugins/maruderm-checkbox-shifts/class-config.php';
 require_once ABSPATH . 'wp-content/mu-plugins/maruderm-checkbox-shifts/class-client.php';
 require_once ABSPATH . 'wp-content/mu-plugins/maruderm-checkbox-shifts/class-opener.php';
+require_once ABSPATH . 'wp-content/mu-plugins/maruderm-checkbox-shifts/class-monitor.php';
+require_once ABSPATH . 'wp-content/mu-plugins/maruderm-checkbox-shifts/class-admin.php';
 
 $checks = 0; $options = []; $logs = []; $httpCalls = []; $home = 'https://wp.maruderm.com.ua';
 $httpStatus = 200; $httpBody = '{}';
+$transients = []; $canManage = false; $validNonce = false;
 function check(bool $ok, string $message): void { ++$GLOBALS['checks']; if (! $ok) { throw new RuntimeException($message); } }
 function home_url(): string { return $GLOBALS['home']; }
 function untrailingslashit(string $value): string { return rtrim($value, '/'); }
@@ -20,18 +23,26 @@ function is_wp_error($value): bool { return false; }
 function wp_remote_request($url, $args): array { $GLOBALS['httpCalls'][] = [$url, $args]; return []; }
 function wp_remote_retrieve_response_code($response): int { return $GLOBALS['httpStatus']; }
 function wp_remote_retrieve_body($response): string { return $GLOBALS['httpBody']; }
+function get_transient(string $key) { return $GLOBALS['transients'][$key] ?? false; }
+function set_transient(string $key, $value, int $ttl): bool { $GLOBALS['transients'][$key] = $value; return true; }
+function current_user_can(string $capability): bool { return $GLOBALS['canManage'] && $capability === 'manage_options'; }
+function get_user_locale(): string { return 'uk'; }
+function wp_die(...$args): void { throw new RuntimeException('forbidden'); }
+function check_admin_referer(string $action): void { if (! $GLOBALS['validNonce']) { throw new RuntimeException('invalid_nonce'); } }
 
 class FakeCheckbox extends Maruderm_Checkbox_Shift_Client
 {
     public array $calls = [];
     public array $info = ['id' => 'register-1', 'fiscal_number' => '4000000001', 'has_shift' => false, 'offline_mode' => false, 'stay_offline' => false, 'is_test' => false];
     public array $rows = [];
+    public ?array $latest = null;
     public string $status = 'OPENED';
     public bool $timeout = false;
     public string $returnedRegister = 'register-1';
     public ?string $openedAt = '2026-11-02T00:30:01+02:00';
     public function register(): array { $this->calls[] = 'register'; return $this->info; }
     public function history(DateTimeImmutable $now): array { $this->calls[] = 'history'; return $this->rows; }
+    public function latestShift(): ?array { $this->calls[] = 'latest'; return $this->latest; }
     public function signIn(): void { $this->calls[] = 'signin'; }
     public function open(string $id): array { $this->calls[] = 'open'; if ($this->timeout) { throw new RuntimeException('checkbox_transport_error'); } return ['id' => $id]; }
     public function shift(string $id): array { $this->calls[] = 'shift'; return ['id' => $id, 'status' => $this->status, 'opened_at' => $this->openedAt, 'cash_register' => ['id' => $this->returnedRegister]]; }
@@ -42,7 +53,7 @@ $values = ['ENV' => 'prod', 'CHECKBOX_SHIFT_ENABLED' => 'true', 'CHECKBOX_SHIFT_
 $config = new Maruderm_Checkbox_Shift_Config($values);
 $now = new DateTimeImmutable('2026-11-02 00:30:00', new DateTimeZone('Europe/Kyiv'));
 function fixture(?Maruderm_Checkbox_Shift_Config $config = null): array {
-    $GLOBALS['options'] = []; $GLOBALS['logs'] = [];
+    $GLOBALS['options'] = []; $GLOBALS['logs'] = []; $GLOBALS['transients'] = [];
     $config ??= $GLOBALS['config']; $client = new FakeCheckbox($config);
     return [new Maruderm_Checkbox_Shift_Opener($config, $client), $client];
 }
@@ -125,4 +136,61 @@ $real->history(new DateTimeImmutable('2026-07-02T00:30:00+03:00'));
 check(str_ends_with($query['from_date'], '+03:00'), 'Summer DST offset follows Kyiv');
 $disabled = new Maruderm_Checkbox_Shift_Config([]); [$runner, $client] = fixture($disabled);
 check($runner->run(false, $now)['status'] === 'disabled' && count($disabled->missing()) === 3, 'Fresh install is disabled and identifies missing fields');
+
+// Configurable schedules must not cause an immediate or repeated opening on the edit day.
+[$runner, $client] = fixture();
+check($config->saveOpeningTime('13:35', $now), 'Administrator schedule can be persisted');
+check($config->openingTime($now) === '00:30', 'Schedule edit leaves today unchanged');
+$nextDay = $now->modify('+1 day')->setTime(13, 35);
+check($config->openingTime($nextDay) === '13:35', 'Schedule edit starts on next Kyiv day');
+check($runner->run(false, $nextDay->setTime(13, 34))['status'] === 'not_due' && $client->calls === [], 'Custom schedule cannot open early');
+check($runner->run(false, $nextDay)['status'] === 'opened', 'Custom minute opens during its window');
+check($runner->run(false, $nextDay->setTime(13, 36))['status'] === 'already_handled', 'Custom schedule retains duplicate protection');
+foreach (['24:00', '9:00', '00:60', '12:30:00', "00:30\n", '<script>'] as $invalid) {
+    $saved = $options;
+    check(! $config->saveOpeningTime($invalid, $now) && $options === $saved, 'Invalid time is rejected without mutation');
+}
+check($config->saveOpeningTime('23:50', $now), 'Late schedule accepted');
+check($config->windowEnd($nextDay)->format('Y-m-d H:i') === '2026-11-04 00:00', 'Late window ends at fiscal midnight');
+check($config->saveOpeningTime('00:45', $now) && $config->openingTime($now) === '00:30', 'Repeated same-day edits preserve today');
+check($config->openingAt(new DateTimeImmutable('2026-07-02 00:00:00', new DateTimeZone('Europe/Kyiv')))->format('P') === '+03:00', 'Editable schedules preserve Kyiv DST');
+
+[$runner, $client] = fixture(); $client->latest = ['id' => 'old-open', 'status' => 'OPENED'];
+check($runner->run(false, $now)['code'] === 'previous_shift_still_open' && ! in_array('open', $client->calls, true), 'False register summary cannot hide a previous open shift');
+[$runner, $client] = fixture(); $client->latest = ['id' => 'old-pending', 'status' => 'CREATED'];
+check($runner->run(false, $now)['code'] === 'shift_transition_in_progress', 'Unfinished prior shift prevents a new opening');
+[$runner, $client] = fixture(); $client->latest = ['id' => 'closed', 'status' => 'CLOSED', 'created_at' => '2026-11-02T00:10:00+02:00'];
+check($runner->run(false, $now)['code'] === 'shift_history_inconsistent' && ! in_array('open', $client->calls, true), 'Inconsistent provider history fails closed');
+
+[$runner, $client] = fixture(); $client->latest = ['id' => 'exact-live-shift'];
+$monitor = new Maruderm_Checkbox_Shift_Monitor($config, $client);
+$snapshot = $monitor->snapshot();
+check($snapshot['available'] && $snapshot['status'] === 'OPENED', 'Admin status uses exact shift despite false register summary');
+check(! in_array('open', $client->calls, true) && $options === [], 'Reading admin status cannot open shift or alter opening state');
+$calls = $client->calls; $monitor->snapshot();
+check($calls === $client->calls, 'Status refresh uses bounded cache');
+check(! str_contains(json_encode($snapshot), 'pin-fixture') && ! str_contains(json_encode($snapshot), 'license-fixture'), 'Admin snapshot contains no credentials');
+[$runner, $client] = fixture(); $client->latest = ['id' => 'other-register']; $client->returnedRegister = 'wrong';
+check(! (new Maruderm_Checkbox_Shift_Monitor($config, $client))->snapshot()['available'], 'Admin refuses wrong-register status');
+$home = 'https://maruderm.dev'; [$runner, $client] = fixture();
+check(! (new Maruderm_Checkbox_Shift_Monitor($config, $client))->snapshot()['available'] && $client->calls === [], 'Local admin cannot call fiscal API');
+$home = 'https://wp.maruderm.com.ua';
+check(Maruderm_Checkbox_Shift_Monitor::scheduler()['health'] === 'unknown', 'No heartbeat is not an active cron claim');
+Maruderm_Checkbox_Shift_Monitor::record(['status' => 'already_handled', 'untrusted' => 'pin-fixture']);
+$heartbeat = get_option(Maruderm_Checkbox_Shift_Monitor::HEARTBEAT_OPTION);
+check(Maruderm_Checkbox_Shift_Monitor::scheduler($heartbeat['at'] + 60)['health'] === 'active', 'Recent CLI run confirms activity');
+check(Maruderm_Checkbox_Shift_Monitor::scheduler($heartbeat['at'] + 181)['health'] === 'stale', 'Missing subsequent ticks show stale cron');
+check(! isset($heartbeat['untrusted']), 'Heartbeat retains only safe status fields');
+$admin = new Maruderm_Checkbox_Shift_Admin(); $saved = $options;
+$admin->render();
+check($saved === $options, 'Unauthorized page render has no effects');
+foreach (['save', 'refresh'] as $method) {
+    try { $admin->$method(); check(false, 'Unauthorized handler should stop'); }
+    catch (RuntimeException $error) { check($error->getMessage() === 'forbidden' && $options === $saved, 'Unauthorized action denied before mutation'); }
+    $canManage = true;
+    try { $admin->$method(); check(false, 'Missing nonce should stop'); }
+    catch (RuntimeException $error) { check($error->getMessage() === 'invalid_nonce' && $options === $saved, 'Administrator action still requires nonce'); }
+    $canManage = false;
+}
+
 echo "PASS: $checks offline Checkbox shift checks\n";
