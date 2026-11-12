@@ -8,7 +8,8 @@ final class Maruderm_Checkbox_Shift_Opener
     public function run(bool $dryRun = false, ?DateTimeImmutable $now = null): array
     {
         $now = ($now ?? new DateTimeImmutable('now'))->setTimezone(new DateTimeZone('Europe/Kyiv'));
-        $plan = ['timezone' => 'Europe/Kyiv', 'open_at' => '00:30', 'days' => 'daily', 'window_ends' => '01:00',
+        $plan = ['timezone' => 'Europe/Kyiv', 'open_at' => $this->config->openingTime($now), 'days' => 'daily',
+            'window_ends' => $this->config->windowEnd($now)->format('H:i'),
             'closing' => 'existing_checkbox_setting', 'date' => $now->format('Y-m-d'), 'enabled' => $this->config->enabled(),
             'production' => $this->config->production(), 'missing' => $this->config->missing()];
         // Dry runs must not authenticate, call APIs, acquire locks or write state/logs.
@@ -16,7 +17,7 @@ final class Maruderm_Checkbox_Shift_Opener
         if (! $plan['enabled']) { return ['status' => 'disabled']; }
         if (! $plan['production']) { return ['status' => 'error', 'code' => 'local_execution_blocked']; }
         if ($plan['missing'] !== []) { return ['status' => 'error', 'code' => 'missing_configuration', 'missing' => $plan['missing']]; }
-        if ($now < $now->setTime(0, 30)) { return ['status' => 'not_due']; }
+        if ($now < $this->config->openingAt($now)) { return ['status' => 'not_due']; }
 
         $directory = WP_CONTENT_DIR . '/cache';
         if (! is_dir($directory) && ! wp_mkdir_p($directory)) { return ['status' => 'error', 'code' => 'lock_directory_unavailable']; }
@@ -70,7 +71,21 @@ final class Maruderm_Checkbox_Shift_Opener
             return ['status' => 'existing_shift'];
         }
         if ($register['has_shift']) { throw new RuntimeException('previous_shift_still_open'); }
-        if ($now >= $now->setTime(1, 0)) { throw new RuntimeException('opening_window_missed'); }
+        if ($now >= $this->config->windowEnd($now)) { throw new RuntimeException('opening_window_missed'); }
+
+        // Live has_shift summaries have returned false while the exact shift remained OPENED.
+        // Independently check the latest history record before creating another fiscal shift.
+        $latest = $this->client->latestShift();
+        if ($latest !== null) {
+            if (($latest['status'] ?? '') === 'OPENED') { throw new RuntimeException('previous_shift_still_open'); }
+            if (in_array($latest['status'] ?? '', ['CREATED', 'CLOSING'], true)) { throw new RuntimeException('shift_transition_in_progress'); }
+            if (($latest['status'] ?? '') !== 'CLOSED' || ! is_string($latest['created_at'] ?? null)) {
+                throw new RuntimeException('invalid_shift_history');
+            }
+            if ((new DateTimeImmutable($latest['created_at']))->setTimezone($now->getTimezone())->format('Y-m-d') === $day) {
+                throw new RuntimeException('shift_history_inconsistent');
+            }
+        }
 
         $this->client->signIn();
         // Stable UUID for this register/day, recorded before the single opening POST.
@@ -90,7 +105,7 @@ final class Maruderm_Checkbox_Shift_Opener
             throw new RuntimeException('shift_identity_mismatch');
         }
         if (($shift['status'] ?? '') === 'CREATED') {
-            if (($state['date'] ?? '') !== $now->format('Y-m-d') || $now >= $now->setTime(1, 0)) {
+            if (($state['date'] ?? '') !== $now->format('Y-m-d') || $now >= $this->config->windowEnd($now)) {
                 throw new RuntimeException('opening_confirmation_overdue');
             }
             return ['status' => 'pending'];

@@ -3,6 +3,7 @@ if (! defined('ABSPATH')) { exit; }
 
 final class Maruderm_Checkbox_Shift_Config
 {
+    public const SCHEDULE_OPTION = 'maruderm_checkbox_opening_schedule';
     private array $values;
 
     public function __construct(?array $values = null)
@@ -26,6 +27,42 @@ final class Maruderm_Checkbox_Shift_Config
 
     public function value(string $key): string { return trim((string) ($this->values[$key] ?? '')); }
     public function enabled(): bool { return $this->value('CHECKBOX_SHIFT_ENABLED') === 'true'; }
+
+    public static function validTime(string $value): bool
+    {
+        return preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/D', $value) === 1;
+    }
+
+    public function openingTime(DateTimeImmutable $now): string
+    {
+        $schedule = get_option(self::SCHEDULE_OPTION, []);
+        if (! is_array($schedule)) { return '00:30'; }
+        $time = ($schedule['effective_from'] ?? '') > $now->format('Y-m-d')
+            ? ($schedule['previous_time'] ?? '00:30') : ($schedule['time'] ?? '00:30');
+        return is_string($time) && self::validTime($time) ? $time : '00:30';
+    }
+
+    public function openingAt(DateTimeImmutable $now): DateTimeImmutable
+    {
+        [$hour, $minute] = array_map('intval', explode(':', $this->openingTime($now)));
+        return $now->setTime($hour, $minute);
+    }
+
+    public function windowEnd(DateTimeImmutable $now): DateTimeImmutable
+    {
+        // Never carry an opening window into the next fiscal calendar day.
+        return min($this->openingAt($now)->modify('+30 minutes'), $now->modify('tomorrow')->setTime(0, 0));
+    }
+
+    public function saveOpeningTime(string $time, DateTimeImmutable $now): bool
+    {
+        if (! self::validTime($time)) { return false; }
+        $now = $now->setTimezone(new DateTimeZone('Europe/Kyiv'));
+        $schedule = ['time' => $time, 'previous_time' => $this->openingTime($now),
+            'effective_from' => $now->modify('tomorrow')->format('Y-m-d')];
+        update_option(self::SCHEDULE_OPTION, $schedule, false);
+        return get_option(self::SCHEDULE_OPTION) === $schedule;
+    }
 
     public function missing(): array
     {

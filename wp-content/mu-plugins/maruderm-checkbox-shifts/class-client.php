@@ -8,6 +8,17 @@ class Maruderm_Checkbox_Shift_Client
 
     public function register(): array { return $this->request('GET', '/cash-registers/info'); }
 
+    public function latestShift(): ?array
+    {
+        $response = $this->request('GET', '/cash-registers/shifts?desc=true&limit=1&offset=0');
+        if (! isset($response['results']) || ! is_array($response['results'])) { throw new RuntimeException('invalid_shift_history'); }
+        $shift = $response['results'][0] ?? null;
+        if ($shift !== null && (! is_array($shift) || ! is_string($shift['id'] ?? null) || $shift['id'] === '')) {
+            throw new RuntimeException('invalid_shift_history');
+        }
+        return $shift;
+    }
+
     public function history(DateTimeImmutable $now): array
     {
         $query = ['from_date' => $now->setTime(0, 0)->format(DATE_ATOM),
