@@ -113,6 +113,36 @@ final class AnalyticsRepository
         );
     }
 
+    /** Sessions belong to their earliest retained event, grouped in Kyiv time without MySQL timezone tables. */
+    public function sessionHeatmap(\DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        $utc = new \DateTimeZone('UTC');
+        $zone = new \DateTimeZone('Europe/Kyiv');
+        $start = $from->setTimezone($utc)->format('Y-m-d H:i:s');
+        $until = $to->modify('+1 day')->setTimezone($utc)->format('Y-m-d H:i:s');
+        $now = gmdate('Y-m-d H:i:s');
+        $rows = $this->database->get_results($this->database->prepare(
+            "SELECT DATE_FORMAT(started_at, '%%Y-%%m-%%d %%H:00:00') AS hour, COUNT(*) AS visits
+             FROM (SELECT MIN(occurred_at) AS started_at FROM {$this->tableName()}
+                   WHERE occurred_at <= %s GROUP BY session_hash
+                   HAVING MIN(occurred_at) >= %s AND MIN(occurred_at) < %s) AS sessions
+             GROUP BY hour ORDER BY hour",
+            $now, $start, $until
+        ), ARRAY_A);
+        if ($this->database->last_error !== '' || ! is_array($rows)) {
+            throw new \RuntimeException('Analytics query failed.');
+        }
+        $cells = array_fill(0, 7, array_fill(0, 24, 0));
+        foreach ($rows as $row) {
+            $time = (new \DateTimeImmutable($row['hour'], $utc))->setTimezone($zone);
+            $cells[(int) $time->format('N') - 1][(int) $time->format('G')] += (int) $row['visits'];
+        }
+        $availableFrom = (new \DateTimeImmutable('-90 days', $utc))->setTimezone($zone)->modify('+1 day')->format('Y-m-d');
+        return ['from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'timezone' => 'Europe/Kyiv',
+            'metric' => 'recorded_sessions', 'availableFrom' => $availableFrom, 'partial' => $from->format('Y-m-d') < $availableFrom,
+            'cells' => $cells];
+    }
+
     /** @return array<string, mixed> */
     public function report(int $days): array
     {

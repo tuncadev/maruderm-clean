@@ -14,6 +14,7 @@ final class AnalyticsPlugin
         $repository = new AnalyticsRepository($wpdb);
         $exclusionPolicy = new AnalyticsExclusionPolicy();
         $restController = new AnalyticsRestController($repository, $exclusionPolicy);
+        $heatmapController = new AnalyticsHeatmapController($repository);
         $adminPage = new AnalyticsAdminPage($repository, $exclusionPolicy);
         $sessionExporter = new AnalyticsSessionExporter($repository);
 
@@ -28,6 +29,7 @@ final class AnalyticsPlugin
             }
         });
         add_action('rest_api_init', [$restController, 'registerRoutes']);
+        add_action('rest_api_init', [$heatmapController, 'registerRoutes']);
         add_action('admin_menu', [$adminPage, 'register']);
         add_action('admin_post_maruderm_analytics_save_exclusions', [$adminPage, 'saveExclusions']);
         add_action('admin_post_' . AnalyticsSessionExporter::ACTION, [$sessionExporter, 'export']);
