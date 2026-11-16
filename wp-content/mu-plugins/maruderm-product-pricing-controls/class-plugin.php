@@ -32,6 +32,7 @@ final class Maruderm_Product_Pricing_Plugin
         $repository = new Maruderm_Product_Price_Repository();
 
         (new Maruderm_Product_Pricing_Editor($policy, $repository))->register();
+        (new Maruderm_Wholesale_Price_Editor($policy))->register();
         (new Maruderm_Product_Pricing_Settings_Page($policy, $repository))->register();
         (new Maruderm_Out_Of_Stock_Pricing())->register();
     }

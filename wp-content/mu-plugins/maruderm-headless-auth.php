@@ -19,6 +19,8 @@ if (! defined('ABSPATH')) {
 
 const MARUDERM_HEADLESS_APP_PASSWORD_NAME = 'Maruderm Headless Session';
 
+require_once __DIR__ . '/maruderm-application-password-guard.php';
+
 add_action('rest_api_init', 'maruderm_register_auth_routes');
 
 function maruderm_register_auth_routes(): void
@@ -109,14 +111,24 @@ function maruderm_handle_logout(WP_REST_Request $request): WP_REST_Response
     $user = wp_get_current_user();
     $uuid = $request->get_param('uuid');
 
-    if ($uuid && class_exists('WP_Application_Passwords')) {
-        WP_Application_Passwords::delete_application_password($user->ID, (string) $uuid);
-    }
-
-    return new WP_REST_Response(['success' => true]);
+    $result = \Maruderm\Auth\ApplicationPasswordGuard::current()->run((int) $user->ID, static function () use ($user, $uuid): WP_REST_Response {
+        if ($uuid && class_exists('WP_Application_Passwords')) {
+            WP_Application_Passwords::delete_application_password($user->ID, (string) $uuid);
+        }
+        return new WP_REST_Response(['success' => true]);
+    });
+    return is_wp_error($result)
+        ? new WP_REST_Response(['error' => 'Не вдалося завершити сесію. Спробуйте ще раз.'], 503) : $result;
 }
 
 function maruderm_issue_session_response(int $userId): WP_REST_Response
+{
+    $result = \Maruderm\Auth\ApplicationPasswordGuard::current()->run($userId, static fn (): WP_REST_Response => maruderm_issue_session_response_locked($userId));
+    return is_wp_error($result)
+        ? new WP_REST_Response(['error' => 'Не вдалося створити сесію. Спробуйте ще раз.'], 503) : $result;
+}
+
+function maruderm_issue_session_response_locked(int $userId): WP_REST_Response
 {
     $user = get_userdata($userId);
 
