@@ -12,6 +12,7 @@ if (! defined('ABSPATH')) {
 require_once __DIR__ . '/maruderm-product-pricing-controls/class-price-policy.php';
 require_once __DIR__ . '/maruderm-product-pricing-controls/class-product-price-repository.php';
 require_once __DIR__ . '/maruderm-product-pricing-controls/class-product-editor.php';
+require_once __DIR__ . '/maruderm-product-pricing-controls/class-wholesale-price-editor.php';
 require_once __DIR__ . '/maruderm-product-pricing-controls/class-settings-page.php';
 require_once __DIR__ . '/maruderm-product-pricing-controls/class-out-of-stock-pricing.php';
 require_once __DIR__ . '/maruderm-product-pricing-controls/class-plugin.php';
