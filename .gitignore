@@ -47,6 +47,7 @@ scripts/*
 !scripts/migrate-sunscreen-category-slugs.php
 !scripts/import-russian-product-translations.php
 !scripts/test-rozetka-shipments.php
+!scripts/test-exact-price-coupon.php
 !scripts/import-russian-product-categories.php
 !scripts/import-russian-product-attributes.php
 !scripts/generate-russian-product-translations.mjs
