@@ -32,10 +32,12 @@ final class Maruderm_Rozetka_Status_Client
         return $this->request($method, 'https://openapi.keycrm.app/v1' . $path, $token, $body);
     }
 
-    public function order(string $id, bool $shipment = false): array
+    public function order(string $id, bool $shipment = false, bool $confirmation = false): array
     {
         if (! ctype_digit($id)) { throw new RuntimeException('Некоректний номер замовлення Rozetka'); }
-        return $this->marketplace('GET', '/orders/' . $id . ($shipment ? '?expand=delivery,payment_type,payment_status,status_payment,purchases,item_details' : ''));
+        $expand = $shipment ? 'delivery,payment_type,payment_status,status_payment,purchases,item_details' : '';
+        if ($confirmation) { $expand .= ($expand === '' ? '' : ',') . 'status_available'; }
+        return $this->marketplace('GET', '/orders/' . $id . ($expand === '' ? '' : '?expand=' . $expand));
     }
 
     /** Only the documented Marketplace shipment routes; never arbitrary marketplace writes. */

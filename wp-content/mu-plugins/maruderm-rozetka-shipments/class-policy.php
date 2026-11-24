@@ -13,13 +13,64 @@ final class Maruderm_Rozetka_Shipment_Policy
             && ($created = strtotime($o['created_at'] ?? '')) !== false && $created <= $now - 600;
     }
 
+    public static function confirmationCandidate(array $o, array $rz, int $cutoff, int $now): bool
+    {
+        return $cutoff > 0 && $cutoff <= $now
+            && self::eligible($o, $now) && strtotime($o['created_at']) >= $cutoff
+            && (int) ($o['status_id'] ?? 0) === 1 && (int) ($rz['status'] ?? 0) === 26
+            && trim((string) ($o['shipping']['tracking_code'] ?? '')) === ''
+            && trim((string) ($rz['ttn'] ?? '')) === '';
+    }
+
+    public static function confirmationPayload(array $o, array $rz, array $settings, array $recipient): array
+    {
+        if (! is_string($rz['changed'] ?? null) || trim($rz['changed']) === ''
+            || ! self::confirmationTransitionAvailable($rz['status_available'] ?? null)) {
+            throw new RuntimeException('Rozetka не підтверджує доступність переходу 26 → 2');
+        }
+        $payload = self::buildPayload($o, $rz, $settings, $recipient, 26);
+        $payments = array_values(array_filter($o['payments'] ?? [], fn($p) => ($p['status'] ?? '') !== 'canceled'));
+        if (! empty($payments[0]['is_expense'])
+            || self::amountInCents($payments[0]['amount'] ?? null) !== self::amountInCents($o['grand_total'] ?? null)
+            || ($o['payment_status'] ?? null) !== ($payload['has_paid'] ? 'paid' : 'not_paid')) {
+            throw new RuntimeException('Статус або сума оплати потребує перевірки');
+        }
+        if ($payload['has_paid']) {
+            // Unknown integrations and direct bank transfers are never auto-confirmed.
+            $methods = ['card' => [2, 10, 12], 'apple_pay' => [11], 'google_pay' => [14]];
+            if (! in_array((int) ($payments[0]['payment_method_id'] ?? 0),
+                $methods[$rz['payment_type'] ?? ''] ?? [], true)) {
+                throw new RuntimeException('Спосіб онлайн-оплати потребує перевірки');
+            }
+        }
+        return $payload;
+    }
+
+    private static function confirmationTransitionAvailable(mixed $edges): bool
+    {
+        if (! is_array($edges)) { return false; }
+        foreach ($edges as $edge) {
+            if (is_array($edge) && in_array($edge['parent_id'] ?? null, [26, '26'], true)
+                && in_array($edge['child_id'] ?? null, [2, '2'], true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static function payload(array $o, array $rz, array $settings, array $recipient): array
+    {
+        // Only a real live marketplace status 2 may produce a shipment payload for POST.
+        return self::buildPayload($o, $rz, $settings, $recipient, 2);
+    }
+
+    private static function buildPayload(array $o, array $rz, array $settings, array $recipient, int $requiredStatus): array
     {
         if ((string) ($o['source_uuid'] ?? '') !== (string) ($rz['id'] ?? '')
             || (int) ($o['source_id'] ?? 0) !== 7 || (int) ($o['shipping']['delivery_service_id'] ?? 0) !== 4) {
             throw new RuntimeException('Невідповідність замовлення або служби доставки');
         }
-        if ((int) ($rz['status'] ?? 0) !== 2 || ! empty($rz['is_fulfillment'])
+        if ((int) ($rz['status'] ?? 0) !== $requiredStatus || ! empty($rz['is_fulfillment'])
             || ($recipient['deliveryType'] ?? '') !== 'W2W'
             || empty($recipient['departmentId']) || (int) ($rz['delivery']['delivery_service_id'] ?? 0) !== 1) {
             throw new RuntimeException('Потрібне підтверджене замовлення Rozetka з доставкою у відділення');
