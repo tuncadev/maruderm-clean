@@ -6,6 +6,22 @@ require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-keycrm-box-tagger/cla
 require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-rozetka-shipments/class-policy.php';
 require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-rozetka-shipments/class-synchronizer.php';
 $options = []; $checks = 0; $optionFail = false;
+final class ConfirmationDatabaseFixture {
+    public string $options = 'fixture_options';
+    public array $reservations = [];
+    public bool $fails = false;
+    public function prepare($sql, ...$args): array { return [$sql, $args]; }
+    public function query($prepared): int|false {
+        [$sql, [$key, $value, $autoload]] = $prepared;
+        check(str_starts_with($sql, 'INSERT IGNORE') && $value === '1' && $autoload === 'no',
+            'Reservation acquires unique key without overwrite, and is not autoloaded');
+        if ($this->fails) { return false; }
+        if (isset($this->reservations[$key])) { return 0; }
+        $this->reservations[$key] = true;
+        return 1;
+    }
+}
+$wpdb = new ConfirmationDatabaseFixture();
 function get_option($key, $default = false) { global $options; return $options[$key] ?? $default; }
 function update_option($key, $value, $autoload = false) { global $options, $optionFail; if ($optionFail) { return false; } $options[$key] = $value; return true; }
 function check($ok, $name) { global $checks; ++$checks; if (! $ok) { throw new RuntimeException($name); } }
@@ -89,10 +105,24 @@ $o = fixture(); $o['created_at'] = gmdate('c'); check(! $policy::eligible($o, ti
 final class ShipmentFixture {
     public array $o; public array $rz; public array $created = []; public array $writes = [];
     public string $mode = ''; public int $reads = 0; public int $marketReads = 0;
-    public function __construct() { $this->o = fixture(); $this->rz = market(); }
+    public ?Closure $beforeConfirm = null;
+    public ?Closure $beforeCreate = null;
+    public int $shipmentListReads = 0;
+    public function __construct() {
+        global $wpdb;
+        $wpdb->reservations = [];
+        $this->o = fixture(); $this->rz = market();
+    }
     public function crm($method, $path, $body = null): array {
         if (str_contains($path, 'filter[')) { return ['data' => [$this->o], 'last_page' => 1]; }
         if ($method === 'PUT') {
+            if ($body === ['status_id' => 2]) {
+                $this->writes[] = $body;
+                if ($this->beforeConfirm) { ($this->beforeConfirm)(); }
+                if ($this->mode === 'confirmation_timeout') { throw new RuntimeException('timeout'); }
+                $this->o['status_id'] = 2;
+                return $this->o;
+            }
             check(array_keys($body) === ['shipping'], 'Link never changes money, stage, products or stock');
             $this->writes[] = $body;
             if ($this->mode === 'link_failure') { throw new RuntimeException('network'); }
@@ -104,20 +134,27 @@ final class ShipmentFixture {
         if ($this->mode === 'changed') { $this->o['products'][0]['offer']['weight'] = 0.4; }
         return $this->o;
     }
-    public function order($id, $expanded = false): array {
+    public function order($id, $expanded = false, $withConfirmation = false): array {
         ++$this->marketReads;
         if ($this->mode === 'market_cancel' && $this->marketReads > 1) { $this->rz['status'] = 45; }
+        if ($this->mode === 'available_edge_removed' && $this->marketReads > 1) { $this->rz['status_available'] = []; }
+        if (! $withConfirmation) { return array_diff_key($this->rz, ['status_available' => true]); }
         return $this->rz;
     }
     public function delivery($method, $path, $body = null): array {
         if ($method === 'POST') {
             $this->created[] = $body;
+            if ($this->beforeCreate) { ($this->beforeCreate)(); }
             if ($this->mode !== 'lost_before_create') { $this->rz['ttn'] = 'RMP-test'; $this->rz['status'] = 80; }
             if (in_array($this->mode, ['lost_after_create', 'lost_before_create'])) { throw new RuntimeException('timeout'); }
             return ['order_id' => 909923847, 'ttn' => 'RMP-test'];
         }
         if ($path === '/delivery-rozetka/settings') { return settings(); }
         if (str_contains($path, 'get-user-info')) { return recipient(); }
+        ++$this->shipmentListReads;
+        if ($this->mode === 'cancel_during_preflight' && $this->shipmentListReads === 2) {
+            $this->o['status_id'] = 19;
+        }
         return ['models' => $this->rz['ttn'] ? [['order_id' => 909923847, 'ttn' => $this->rz['ttn']]] : [], '_meta' => ['totalCount' => $this->rz['ttn'] ? 1 : 0]];
     }
 }
@@ -147,6 +184,124 @@ check($sync->sync($c, false)['orders'][0]['action'] === 'review' && ! $c->create
 $c = new ShipmentFixture(); $options = []; $optionFail = true;
 check($sync->sync($c, false)['orders'][0]['action'] === 'review' && ! $c->created, 'A failed durable attempt write prevents carrier creation');
 $optionFail = false;
+$c = new ShipmentFixture(); $options = [];
+$c->beforeCreate = function () use ($sync, $c) {
+    global $options;
+    unset($options[Maruderm_Rozetka_Shipments::STATE]);
+    check($sync->sync($c, false)['orders'][0]['action'] === 'review' && count($c->created) === 1,
+        'A second worker with empty shipment list and no audit state cannot repeat the carrier POST');
+};
+check($sync->sync($c, false)['orders'][0]['action'] === 'created' && count($c->created) === 1,
+    'Exactly one carrier POST across overlapping workers');
+
+// Activation config and marketplace stage are independent from existing shipment processing.
+function confirmationFixture(): ShipmentFixture {
+    $c = new ShipmentFixture();
+    $c->o['payment_status'] = 'not_paid';
+    $c->o['payments'][0]['status'] = 'not_paid';
+    $c->o['payments'][0]['payment_method_id'] = 13;
+    $c->rz['status'] = 26;
+    $c->rz['status_available'] = [['parent_id' => 26, 'child_id' => 2, 'id' => 250]];
+    $c->rz['payment_status'] = null;
+    return $c;
+}
+function confirmationOptions(): array {
+    global $wpdb;
+    $wpdb->reservations = [];
+    return [Maruderm_Rozetka_Shipments::CONFIRM_ENABLED => '1',
+        Maruderm_Rozetka_Shipments::CONFIRM_CUTOFF => (string) (time() - 7200)];
+}
+$c = confirmationFixture(); $options = [];
+check($sync->sync($c, false)['orders'][0]['action'] === 'review' && ! $c->writes && ! $c->created,
+    'Default off prevents auto-confirm');
+foreach (['not-a-timestamp', '0', (string) (time() + 3600), (string) (time() - 1200)] as $badCutoff) {
+    $c = confirmationFixture(); $options = confirmationOptions();
+    $options[Maruderm_Rozetka_Shipments::CONFIRM_CUTOFF] = $badCutoff;
+    check($sync->sync($c, false)['orders'][0]['action'] !== 'confirmation_queued' && ! $c->writes && ! $c->created,
+        'Bad activation cutoff or old order never confirms ' . $badCutoff);
+}
+$c = confirmationFixture(); $options = confirmationOptions(); $before = $options;
+check($sync->sync($c)['orders'][0]['action'] === 'would_confirm' && $options === $before && ! $c->writes && ! $c->created,
+    'Preview of confirm does not mutate options or either system');
+$payment = $c->o['payments'];
+check($sync->sync($c, false)['orders'][0]['action'] === 'confirmation_queued'
+    && $c->writes === [['status_id' => 2]] && $c->o['payments'] === $payment && ! $c->created,
+    'Confirmed COD writes only status, never payment or shipment');
+check($sync->sync($c, false)['orders'][0]['action'] === 'review' && ! $c->created && count($c->writes) === 1,
+    'Status 26 after successful CRM write never creates a TTN or repeats confirmation');
+$c->rz['status'] = 2;
+check($sync->sync($c, false)['orders'][0]['action'] === 'created' && count($c->created) === 1
+    && $c->created[0]['has_paid'] === false && $c->created[0]['cost'] === 1050 && $c->o['payments'] === $payment,
+    'Only a later real marketplace status 2 ships and collects unchanged COD');
+check($sync->sync($c, false)['orders'][0]['action'] === 'matched' && count($c->created) === 1,
+    'Rerun after shipping is idempotent');
+
+foreach (['cancel', 'changed', 'market_cancel', 'cancel_during_preflight', 'available_edge_removed', 'confirmation_timeout'] as $mode) {
+    $c = confirmationFixture(); $c->mode = $mode; $options = confirmationOptions();
+    check($sync->sync($c, false)['orders'][0]['action'] === 'review' && ! $c->created
+        && count($c->writes) === ($mode === 'confirmation_timeout' ? 1 : 0),
+        'Pre-write race or network failure fails closed ' . $mode);
+    if ($mode === 'confirmation_timeout') {
+        $c->mode = '';
+        check($sync->sync($c, false)['orders'][0]['action'] === 'review' && count($c->writes) === 1 && ! $c->created,
+            'Uncertain status write is not automatically replayed');
+    }
+}
+$c = confirmationFixture(); $options = confirmationOptions(); $optionFail = true;
+check($sync->sync($c, false)['orders'][0]['action'] === 'review' && ! $c->writes && ! $c->created,
+    'Failed durable guard prevents the status write');
+$optionFail = false;
+$c = confirmationFixture(); $options = confirmationOptions(); $wpdb->fails = true;
+check($sync->sync($c, false)['orders'][0]['action'] === 'review' && ! $c->writes,
+    'Failed atomic reservation prevents a status write');
+$wpdb->fails = false;
+$c = confirmationFixture(); $options = confirmationOptions();
+$c->beforeConfirm = function () use ($sync, $c) {
+    global $options;
+    // Simulate an overlapping runner holding stale state while the first PUT is in flight.
+    unset($options[Maruderm_Rozetka_Shipments::STATE]);
+    check($sync->sync($c, false)['orders'][0]['action'] === 'review' && count($c->writes) === 1 && ! $c->created,
+        'An overlapping runner without audit state cannot repeat the reserved status write');
+};
+check($sync->sync($c, false)['orders'][0]['action'] === 'confirmation_queued' && count($c->writes) === 1,
+    'Exactly one status PUT across overlapping runs');
+
+foreach ([['apple_pay', 11, true], ['google_pay', 14, true], ['card', 2, true], ['card', 10, true],
+    ['card', 12, true], ['card', 11, false], ['card', 9, false], ['apple_pay', 14, false],
+    ['no_cash', 3, false], ['no_cash', 11, false], ['money_transfer', 16, false], ['cash', 13, false],
+    ['credit', 2, false], ['part_pay', 2, false], ['unknown', 14, false]] as [$type, $method, $allow]) {
+    $c = confirmationFixture(); $c->o['payment_status'] = 'paid'; $c->o['payments'][0]['status'] = 'paid';
+    $c->rz['payment_status'] = 'Оплачено'; $c->rz['payment_type'] = $type;
+    $c->o['payments'][0]['payment_method_id'] = $method;
+    $options = confirmationOptions();
+    check($sync->sync($c, false)['orders'][0]['action'] === ($allow ? 'confirmation_queued' : 'review')
+        && count($c->writes) === (int) $allow && ! $c->created, 'Paid method allowlist ' . $type);
+    if ($allow) {
+        $c->rz['status'] = 2;
+        check($sync->sync($c, false)['orders'][0]['action'] === 'created'
+            && $c->created[0]['has_paid'] === true && $c->created[0]['cost'] === 0, 'Online shipment is not COD ' . $type);
+    }
+}
+foreach (['unpaid_online', 'partial', 'opt_out', 'other_source', 'wrong_service', 'already_tracked', 'unknown_stage', 'bank_alias', 'ambiguous_summary', 'malformed_amount', 'expense', 'missing_changed', 'missing_available', 'wrong_edge', 'edge_id_not_child'] as $mode) {
+    $c = confirmationFixture(); $options = confirmationOptions();
+    if ($mode === 'unpaid_online') { $c->rz['payment_type'] = 'google_pay'; }
+    if ($mode === 'partial') { $c->o['payments'][0]['amount'] = 10; }
+    if ($mode === 'opt_out') { $c->o['tags'][] = ['id' => 3]; }
+    if ($mode === 'other_source') { $c->o['source_id'] = 8; }
+    if ($mode === 'wrong_service') { $c->o['shipping']['delivery_service_id'] = 1; }
+    if ($mode === 'already_tracked') { $c->o['shipping']['tracking_code'] = 'manual'; }
+    if ($mode === 'unknown_stage') { $c->rz['status'] = 1; }
+    if ($mode === 'bank_alias') { $c->o['payments'][0]['payment_method_id'] = 16; }
+    if ($mode === 'ambiguous_summary') { $c->o['payment_status'] = 'part_paid'; }
+    if ($mode === 'malformed_amount') { $c->o['payments'][0]['amount'] = '1050 CHF'; }
+    if ($mode === 'expense') { $c->o['payments'][0]['is_expense'] = true; }
+    if ($mode === 'missing_changed') { unset($c->rz['changed']); }
+    if ($mode === 'missing_available') { unset($c->rz['status_available']); }
+    if ($mode === 'wrong_edge') { $c->rz['status_available'] = [['parent_id' => 2, 'child_id' => 26]]; }
+    if ($mode === 'edge_id_not_child') { $c->rz['status_available'] = [['parent_id' => 26, 'child_id' => 3, 'id' => 2]]; }
+    $sync->sync($c, false);
+    check(! $c->writes && ! $c->created, 'Ineligible confirmation does not write ' . $mode);
+}
 
 // The shared HTTP client must not replay shipment POSTs, even on a failed envelope or expired auth.
 putenv('ROZETKA_API_BASE_URL=https://api-seller.rozetka.com.ua');

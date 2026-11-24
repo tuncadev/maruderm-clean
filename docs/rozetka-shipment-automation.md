@@ -55,10 +55,45 @@ No unverified packaging allowance is invented. The existing box policy selects d
 explicit small/big tag is honored only if all products fit. For order 41, the result is **0.46 kg**, **25 × 17 × 9 cm**.
 Recipient branch weight, volumetric weight, side-length and declared-value limits are enforced before creation.
 
+## Optional automatic packing confirmation
+
+Automatic confirmation is independently **off by default**. It requires the shipment job enabled,
+`maruderm_rozetka_auto_confirm_enabled=1` and an explicit positive Unix UTC activation cutoff
+`maruderm_rozetka_auto_confirm_from_epoch`. A missing/invalid/future cutoff does not authorize writes.
+Set the cutoff no earlier than the approved start; orders created before it remain manual. Do not backdate
+it to process an existing order. Turning the confirmation option off leaves the existing shipment job intact.
+
+The only automatic step is KeyCRM **New 1 → Packing/confirmed 2**, for source 7/service 4, when Rozetka is
+actually at **manager processing 26** and the Seller API's `expand=status_available` lists the 26→2 edge
+(`parent_id=26`, `child_id=2`). The existing native status mapping carries that change to Rozetka.
+The confirmation gate applies the same identity, amounts, single full payment, box, branch and tracking
+preflight as shipment creation. Unpaid COD stays unpaid and requires the existing strict COD checks. Online
+confirmation requires a paid result on both systems and an exact reviewed payment-type/CRM-method pair: Seller
+`card` with active KeyCRM card method 2, 10 or 12; `apple_pay` with 11; or `google_pay` with 14.
+Direct bank transfer, installments, unknown/slugs mismatched to these methods and uncertain/split payments
+need manual review. No order payment,
+fulfillment or delivery field is written by confirmation.
+
+It re-reads both systems, verifies the marketplace shipment list is empty, acquires a durable, non-autoloaded reservation keyed
+by marketplace order ID using WordPress's unique option-name index, persists an audit record under
+`confirmation_attempts` and sends only `status_id=2` to KeyCRM. The reservation prevents a second writer
+if the scheduler lease expires or the audit record is missing. An ambiguous
+write is never automatically retried. A later pass can create a TTN only after a fresh Marketplace read
+independently returns **status 2**. If the native mapping does not propagate, inspect both systems and the
+attempt record; do not clear it to replay. Slow delivery requests finish before the last marketplace and
+CRM reads. KeyCRM exposes no documented conditional status write, so a human edit in the narrow window
+between the last CRM read and status PUT cannot be ruled out; the reservation fences competing writers
+in this job, not independent human edits. The existing read-only preview reports `would_confirm` only for
+orders covered by the enabled option/cutoff and the current scanned page; it does not queue confirmation.
+Before activation, verify the native status mapping and any status-2 automation cannot mark COD paid
+or create a Nova Poshta label for service 4.
+
 ## Duplicate prevention and failures
 
 The scheduler has an atomic lock. Before creating, it re-reads CRM and Marketplace order state, recipient
-restrictions, sender settings and the shipment list. It persists an attempt BEFORE the non-idempotent POST.
+restrictions, sender settings and the shipment list. It acquires a separate durable per-order shipment-creation reservation (not the confirmation
+reservation), then persists an attempt BEFORE the non-idempotent POST. A competing runner cannot repeat
+the POST even when it has not observed the audit record or marketplace shipment yet.
 No POST is retried, including on authentication errors, failed envelopes or timeouts. Subsequent runs only
 recover an existing exact order-linked shipment; an unconfirmed result remains for manual review.
 
