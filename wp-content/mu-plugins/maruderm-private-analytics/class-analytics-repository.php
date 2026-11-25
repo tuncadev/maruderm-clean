@@ -189,6 +189,33 @@ final class AnalyticsRepository
             'cells' => $cells];
     }
 
+    public function checkoutSocialSource(string $session): ?string
+    {
+        if (!preg_match('/\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/i', $session) || !$this->supportsUtm()) {
+            return null;
+        }
+        $hash = hash('sha256', $session);
+        $since = gmdate('Y-m-d H:i:s', time() - DAY_IN_SECONDS);
+        $table = $this->tableName();
+        $previous = $this->database->suppress_errors(true);
+        try {
+            $source = $this->database->get_var($this->database->prepare(
+                "SELECT utm_source FROM {$table} WHERE session_hash = %s AND occurred_at >= %s AND event_type = 'page_view' AND utm_source <> '' ORDER BY sequence_no, id LIMIT 1",
+                $hash, $since
+            ));
+            if (is_string($source) && $source !== '') {
+                return AnalyticsSocialSource::normalize($source);
+            }
+            $referrer = $this->database->get_var($this->database->prepare(
+                "SELECT referrer_host FROM {$table} WHERE session_hash = %s AND occurred_at >= %s AND event_type = 'page_view' AND referrer_host <> '' ORDER BY sequence_no, id LIMIT 1",
+                $hash, $since
+            ));
+            return is_string($referrer) ? AnalyticsSocialSource::normalize($referrer) : null;
+        } finally {
+            $this->database->suppress_errors($previous);
+        }
+    }
+
     public function websiteReport(\DateTimeImmutable $start, \DateTimeImmutable $end): array
     {
         return (new AnalyticsWebsiteReport($this->database, $this->tableName()))->get($start, $end);

@@ -17,6 +17,7 @@ class wpdb {
 }
 
 require __DIR__ . '/../wp-content/mu-plugins/maruderm-private-analytics/class-analytics-repository.php';
+require __DIR__ . '/../wp-content/mu-plugins/maruderm-private-analytics/class-analytics-social-source.php';
 require __DIR__ . '/../wp-content/mu-plugins/maruderm-private-analytics/class-analytics-website-report.php';
 function check(bool $result, string $label): void { if (!$result) { throw new RuntimeException($label); } }
 
@@ -55,4 +56,6 @@ check(array_column($report['campaigns'], 'sessions') === [1, 1], 'Repeated or ch
 check($report['landingPages'][0]['path'] === '/catalog' && $report['landingPages'][0]['sessions'] === 2 && in_array('/account', array_column($report['landingPages'], 'path'), true), 'Landing breakdown counts sessions and masks private path IDs.');
 check($report['channels'][1]['source'] === 'partner.example.test' && $report['channels'][1]['medium'] === 'referral', 'Uses referrer where attribution tags are absent.');
 check(!str_contains(json_encode($report), 'session-a') && !str_contains(json_encode($report), '/orders/12345'), 'Session and order data do not appear in the aggregate response.');
-echo "Website report: 8 aggregate checks passed.\n";
+check($report['socials'] === [['site' => 'instagram', 'sessions' => 2]], 'Social traffic counts actual tagged sessions separately from general sources.');
+check(Maruderm\Analytics\AnalyticsSocialSource::normalize('l.facebook.com') === 'facebook' && Maruderm\Analytics\AnalyticsSocialSource::normalize('fakefacebook.com') === null, 'Exact social domains or aliases only.');
+echo "Website report: 10 aggregate checks passed.\n";

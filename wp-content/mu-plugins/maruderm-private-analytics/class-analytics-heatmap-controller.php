@@ -21,6 +21,11 @@ final class AnalyticsHeatmapController
             'permission_callback' => [$this, 'authorize'],
             'callback' => [$this, 'websiteReport'],
         ]);
+        register_rest_route('maruderm/v1', '/analytics/website-order-report', [
+            'methods' => 'GET',
+            'permission_callback' => [$this, 'authorize'],
+            'callback' => [$this, 'websiteOrders'],
+        ]);
     }
 
     public function authorize(\WP_REST_Request $request): bool|\WP_Error
@@ -47,6 +52,17 @@ final class AnalyticsHeatmapController
     public function websiteReport(\WP_REST_Request $request): \WP_REST_Response|\WP_Error
     {
         return $this->read($request, 90, $this->repository->websiteReport(...));
+    }
+
+    public function websiteOrders(\WP_REST_Request $request): \WP_REST_Response|\WP_Error
+    {
+        return $this->read($request, 366, static function (\DateTimeImmutable $from, \DateTimeImmutable $to): array {
+            return (new AnalyticsOrderReport())->get($from, $to) + [
+                'from' => $from->format('Y-m-d'),
+                'to' => $to->format('Y-m-d'),
+                'timezone' => 'Europe/Kyiv',
+            ];
+        });
     }
 
     private function read(\WP_REST_Request $request, int $maximumDays, callable $fetch): \WP_REST_Response|\WP_Error
