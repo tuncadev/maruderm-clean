@@ -24,6 +24,7 @@ final class AnalyticsOrderReport
         $dates = $from->setTime(0, 0)->getTimestamp() . '...' . ($to->setTime(0, 0)->modify('+1 day')->getTimestamp() - 1);
         $counts = ['orders' => 0, 'completed' => 0];
         $buyers = ['guest' => $counts, 'accountLinked' => $counts, 'signedIn' => $counts, 'unknown' => $counts];
+        $identityRecorded = false;
         $socials = [];
         $attribution = ['attributedOrders' => 0, 'unattributedOrders' => 0];
 
@@ -63,7 +64,10 @@ final class AnalyticsOrderReport
                         default => 'unknown',
                     };
                     self::increment($buyers[$cohort], $completed);
-                    if ($signedIn) {
+                    if (($signedIn && $cohort === 'accountLinked') || $identity === 'guest') {
+                        $identityRecorded = true;
+                    }
+                    if ($signedIn && $cohort === 'accountLinked') {
                         self::increment($buyers['signedIn'], $completed);
                     }
 
@@ -85,6 +89,9 @@ final class AnalyticsOrderReport
             return ['state' => 'unavailable'];
         }
 
+        if (!$identityRecorded) {
+            unset($buyers['signedIn']);
+        }
         ksort($socials);
         return ['state' => 'available', 'buyers' => $buyers, 'socials' => array_values($socials), 'attribution' => $attribution];
     }

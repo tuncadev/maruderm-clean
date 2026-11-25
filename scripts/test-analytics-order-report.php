@@ -103,5 +103,6 @@ exact($report->get($day, $day), ['state' => 'unavailable'], 'Woo query error is 
 $reportError = false;
 $fixture = [];
 exact($report->get($day, $day)['buyers']['guest'], ['orders' => 0, 'completed' => 0], 'Available zero distinct from error');
+exact(isset($report->get($day, $day)['buyers']['signedIn']), false, 'Historical signed-in data is explicitly unavailable when no identity markers exist.');
 exact($report->get($day, $day->modify('+366 days')), ['state' => 'unavailable'], 'Maximum is 366 inclusive dates');
 echo "Website order analytics checks passed.\n";

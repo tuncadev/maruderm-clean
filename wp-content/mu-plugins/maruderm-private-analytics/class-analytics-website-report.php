@@ -65,6 +65,12 @@ final class AnalyticsWebsiteReport
             LEFT JOIN {$this->table} AS tag ON tag.id = cohorts.first_utm
             LEFT JOIN {$this->table} AS landing ON landing.id = cohorts.first_page
             GROUP BY 1, 2 ORDER BY sessions DESC, 1, 2 LIMIT {$cap}");
+        // This is a dedicated aggregation, not a subset of the top 50 general traffic sources.
+        $site = AnalyticsSocialSource::caseSql($source);
+        $socials = $this->rows("SELECT {$site} AS site, COUNT(*) AS sessions {$groups}
+            LEFT JOIN {$this->table} AS tag ON tag.id = cohorts.first_utm
+            LEFT JOIN {$this->table} AS landing ON landing.id = cohorts.first_page
+            GROUP BY 1 HAVING site IS NOT NULL ORDER BY sessions DESC, site");
         // Do not export account and order identifiers from private route segments.
         $path = "CASE
             WHEN landing.path LIKE '/account/%' OR landing.path LIKE '/ru/account/%' THEN '/account'
@@ -88,6 +94,7 @@ final class AnalyticsWebsiteReport
             'summary' => array_map('intval', $counts),
             'daily' => array_values($daily),
             'channels' => $this->castCounts($channels, ['sessions', 'checkoutStarted']),
+            'socials' => $this->castCounts($socials, ['sessions']),
             'landingPages' => $this->castCounts($landingPages, ['sessions', 'addToCart', 'checkoutStarted']),
             'campaigns' => $this->castCounts($campaigns, ['sessions', 'checkoutStarted', 'checkoutCompleted']),
         ];

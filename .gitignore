@@ -51,6 +51,7 @@ scripts/*
 !scripts/test-analytics-utm.php
 !scripts/test-analytics-website-report.php
 !scripts/test-analytics-order-report.php
+!scripts/test-analytics-checkout-attribution.php
 !scripts/import-russian-product-categories.php
 !scripts/import-russian-product-attributes.php
 !scripts/generate-russian-product-translations.mjs

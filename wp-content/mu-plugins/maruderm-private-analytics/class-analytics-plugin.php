@@ -10,6 +10,8 @@ final class AnalyticsPlugin
     {
         global $wpdb;
         $repository = new AnalyticsRepository($wpdb);
+        $checkoutAttribution = new AnalyticsCheckoutAttribution($repository);
+        add_action('woocommerce_store_api_checkout_update_order_from_request', [$checkoutAttribution, 'capture'], 20, 2);
         $exclusionPolicy = new AnalyticsExclusionPolicy();
         $restController = new AnalyticsRestController($repository, $exclusionPolicy);
         $heatmapController = new AnalyticsHeatmapController($repository);
