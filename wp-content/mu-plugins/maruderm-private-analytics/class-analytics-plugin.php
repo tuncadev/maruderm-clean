@@ -4,8 +4,6 @@ namespace Maruderm\Analytics;
 
 final class AnalyticsPlugin
 {
-    private const DATABASE_VERSION = '2';
-    private const DATABASE_VERSION_OPTION = 'maruderm_analytics_db_version';
     private const CLEANUP_HOOK = 'maruderm_analytics_cleanup';
 
     public function boot(): void
@@ -19,9 +17,8 @@ final class AnalyticsPlugin
         $sessionExporter = new AnalyticsSessionExporter($repository);
 
         add_action('init', function () use ($repository): void {
-            if (get_option(self::DATABASE_VERSION_OPTION) !== self::DATABASE_VERSION) {
-                $repository->install();
-                update_option(self::DATABASE_VERSION_OPTION, self::DATABASE_VERSION, false);
+            if (get_option(AnalyticsRepository::SCHEMA_VERSION_OPTION) !== AnalyticsRepository::SCHEMA_VERSION && $repository->install()) {
+                update_option(AnalyticsRepository::SCHEMA_VERSION_OPTION, AnalyticsRepository::SCHEMA_VERSION, false);
             }
 
             if (! wp_next_scheduled(self::CLEANUP_HOOK)) {

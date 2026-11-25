@@ -77,6 +77,7 @@ final class AnalyticsAdminPage
                 <?php $this->renderTable(__('Scroll depth', 'maruderm-analytics'), $report['scroll_depth'], __('Percentage', 'maruderm-analytics'), '%'); ?>
                 <?php $this->renderTable(__('Session type', 'maruderm-analytics'), array_map(static fn (array $row): array => ['label' => (int) $row['label'] === 1 ? __('Logged in', 'maruderm-analytics') : __('Anonymous', 'maruderm-analytics'), 'total' => $row['total']], $report['login_split']), __('Type', 'maruderm-analytics')); ?>
             </div>
+            <?php $this->renderUtmCampaigns($report['utm_campaigns']); ?>
             <?php $this->renderSessions($sessionFilter, $days); ?>
             <?php if ($selectedSession !== '') : ?>
                 <?php $this->renderJourney($selectedSession, $journey, $days, $sessionFilter); ?>
@@ -87,6 +88,45 @@ final class AnalyticsAdminPage
             #results{overflow-x:auto}#results table{min-width:1000px}#results td:nth-child(5),#results td:nth-child(6),#results td:nth-child(7){overflow-wrap:anywhere;min-width:120px;max-width:260px}
             .maruderm-analytics__cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin:22px 0}.maruderm-analytics__cards article,.maruderm-analytics__panel{background:#fff;border:1px solid #dcdcde;border-radius:8px;padding:18px}.maruderm-analytics__cards span{display:block;color:#646970;margin-bottom:8px}.maruderm-analytics__cards strong{font-size:28px}.maruderm-analytics__grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.maruderm-analytics__panel{margin-top:16px}.maruderm-analytics__grid .maruderm-analytics__panel{margin-top:0}.maruderm-analytics__panel h2{margin-top:0}.maruderm-analytics__panel table{width:100%;border-collapse:collapse}.maruderm-analytics__panel th{text-align:left}.maruderm-analytics__panel td{padding:8px;border-top:1px solid #eee}.maruderm-analytics__panel td:last-child{text-align:right;font-weight:600}.maruderm-analytics__journey td:last-child{text-align:left;font-weight:400}.maruderm-analytics__journey-sequence{width:48px;color:#646970}.maruderm-analytics__muted{color:#646970;font-size:12px}.maruderm-analytics__settings{margin:20px 0}.maruderm-analytics__settings-grid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(260px,1fr);gap:24px}.maruderm-analytics__settings textarea{width:100%;min-height:112px}.maruderm-analytics__filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin:12px 0}.maruderm-analytics__filters label{display:flex;flex-direction:column;gap:4px;font-weight:600}.maruderm-analytics__roles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}@media(max-width:782px){.maruderm-analytics__grid,.maruderm-analytics__settings-grid{grid-template-columns:1fr}.maruderm-analytics__panel{overflow-x:auto}}
         </style>
+        <?php
+    }
+
+    private function renderUtmCampaigns(array $campaigns): void
+    {
+        $columns = [
+            'utm_source' => __('Source', 'maruderm-analytics'),
+            'utm_medium' => __('Medium', 'maruderm-analytics'),
+            'utm_campaign' => __('Campaign', 'maruderm-analytics'),
+            'utm_id' => __('Campaign ID', 'maruderm-analytics'),
+            'utm_content' => __('Ad ID / content', 'maruderm-analytics'),
+            'sessions' => __('Sessions', 'maruderm-analytics'),
+        ];
+        ?>
+        <section class="maruderm-analytics__panel" id="utm-campaigns">
+            <h2><?php esc_html_e('UTM campaigns', 'maruderm-analytics'); ?></h2>
+            <?php if ($campaigns === []) : ?>
+                <p><?php esc_html_e('No tagged sessions in this period.', 'maruderm-analytics'); ?></p>
+            <?php else : ?>
+                <div style="overflow-x:auto">
+                    <table>
+                        <thead><tr>
+                            <?php foreach ($columns as $label) : ?>
+                                <th scope="col"><?php echo esc_html($label); ?></th>
+                            <?php endforeach; ?>
+                        </tr></thead>
+                        <tbody>
+                            <?php foreach ($campaigns as $campaign) : ?>
+                                <tr>
+                                    <?php foreach (array_keys($columns) as $field) : ?>
+                                        <td><?php echo esc_html((string) ($campaign[$field] !== '' ? $campaign[$field] : '–')); ?></td>
+                                    <?php endforeach; ?>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </section>
         <?php
     }
 
