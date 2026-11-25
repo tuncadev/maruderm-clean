@@ -6,6 +6,9 @@ use wpdb;
 
 final class AnalyticsRepository
 {
+    public const SCHEMA_VERSION = '3';
+    public const SCHEMA_VERSION_OPTION = 'maruderm_analytics_db_version';
+    private const UTM_FIELDS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_id', 'utm_content'];
     private const PRODUCT_VIEWS_META = '_maruderm_product_views';
 
     public function __construct(private readonly wpdb $database)
@@ -17,7 +20,7 @@ final class AnalyticsRepository
         return $this->database->prefix . 'maruderm_analytics_events';
     }
 
-    public function install(): void
+    public function install(): bool
     {
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
@@ -32,6 +35,11 @@ final class AnalyticsRepository
             path varchar(255) NOT NULL DEFAULT '',
             referrer_path varchar(255) NOT NULL DEFAULT '',
             referrer_host varchar(191) NOT NULL DEFAULT '',
+            utm_source varchar(80) NOT NULL DEFAULT '',
+            utm_medium varchar(80) NOT NULL DEFAULT '',
+            utm_campaign varchar(160) NOT NULL DEFAULT '',
+            utm_id varchar(80) NOT NULL DEFAULT '',
+            utm_content varchar(80) NOT NULL DEFAULT '',
             object_type varchar(24) NOT NULL DEFAULT '',
             object_id bigint(20) unsigned NOT NULL DEFAULT 0,
             object_name varchar(191) NOT NULL DEFAULT '',
@@ -50,6 +58,40 @@ final class AnalyticsRepository
         ) {$collate};";
 
         dbDelta($sql);
+        $columns = $this->database->get_col("SHOW COLUMNS FROM {$table}");
+
+        return $this->database->last_error === '' && array_diff(self::UTM_FIELDS, $columns) === [];
+    }
+
+    private function supportsUtm(): bool
+    {
+        return get_option(self::SCHEMA_VERSION_OPTION) === self::SCHEMA_VERSION;
+    }
+
+    /** Store only allowlisted labels, never the full query string. */
+    private function cleanUtm(mixed $input): array
+    {
+        if (! is_array($input)) {
+            return [];
+        }
+
+        $values = [];
+        foreach (self::UTM_FIELDS as $field) {
+            $raw = $input[$field] ?? null;
+            if (! is_string($raw) || strlen($raw) > 640) {
+                continue;
+            }
+
+            $value = trim($raw);
+            $pattern = $field === 'utm_campaign'
+                ? '/\A[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ._,:|+()&-]{0,159}\z/u'
+                : '/\A[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\z/';
+            if (preg_match($pattern, $value) === 1) {
+                $values[$field] = $value;
+            }
+        }
+
+        return $values;
     }
 
     /** @param array<string, mixed> $event */
@@ -67,6 +109,9 @@ final class AnalyticsRepository
             return null;
         }
 
+        $utm = $eventType === 'page_view' && $this->supportsUtm()
+            ? $this->cleanUtm($event['utm'] ?? null)
+            : [];
         $inserted = $this->database->insert(
             $this->tableName(),
             [
@@ -85,8 +130,9 @@ final class AnalyticsRepository
                 'logged_in' => $loggedIn ? 1 : 0,
                 'scroll_depth' => min(100, absint($event['scrollDepth'] ?? 0)),
                 'duration_ms' => min(3600000, absint($event['durationMs'] ?? 0)),
+                ...$utm,
             ],
-            ['%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%d', '%d', '%d']
+            ['%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%d', '%d', '%d', ...array_fill(0, count($utm), '%s')]
         );
 
         if ($inserted && $eventType === 'product_view' && $objectId > 0) {
@@ -169,7 +215,30 @@ final class AnalyticsRepository
             'checkout_steps' => $this->topRows($where, 'checkout_step', 'checkout_step', 10),
             'scroll_depth' => $this->scrollRows($where),
             'login_split' => $this->loginRows($where),
+            'utm_campaigns' => $this->supportsUtm() ? $this->utmCampaigns($since) : [],
         ];
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    private function utmCampaigns(string $since): array
+    {
+        $table = $this->tableName();
+        $columns = implode(', ', self::UTM_FIELDS);
+
+        // Attribute each session once to its first tagged page view within the selected period.
+        return $this->database->get_results($this->database->prepare(
+            "SELECT {$columns}, COUNT(*) AS sessions
+             FROM {$table}
+             INNER JOIN (
+                 SELECT MIN(id) AS first_tagged_event_id FROM {$table}
+                 WHERE occurred_at >= %s AND event_type = 'page_view'
+                   AND (utm_source <> '' OR utm_medium <> '' OR utm_campaign <> '' OR utm_id <> '' OR utm_content <> '')
+                 GROUP BY session_hash
+             ) AS attribution ON attribution.first_tagged_event_id = {$table}.id
+             GROUP BY {$columns}
+             ORDER BY sessions DESC, {$columns} LIMIT 100",
+            $since
+        ), ARRAY_A) ?? [];
     }
 
     /** @return array<int, array<string, mixed>> */
