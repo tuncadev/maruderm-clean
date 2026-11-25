@@ -44,6 +44,7 @@ $event('session-a', 'page_view', '/catalog/face', '', $second);
 $event('session-a', 'add_to_cart', '/catalog/face');
 $event('session-a', 'checkout_started', '/checkout');
 $event('session-a', 'checkout_completed', '/checkout/success');
+$event('session-a', 'checkout_completed', '/checkout/success');
 $event('session-b', 'page_view', '/catalog', '', $second);
 $event('session-c', 'page_view', '/ru/account/orders/12345', 'partner.example.test');
 
@@ -58,4 +59,6 @@ check($report['channels'][1]['source'] === 'partner.example.test' && $report['ch
 check(!str_contains(json_encode($report), 'session-a') && !str_contains(json_encode($report), '/orders/12345'), 'Session and order data do not appear in the aggregate response.');
 check($report['socials'] === [['site' => 'instagram', 'sessions' => 2]], 'Social traffic counts actual tagged sessions separately from general sources.');
 check(Maruderm\Analytics\AnalyticsSocialSource::normalize('l.facebook.com') === 'facebook' && Maruderm\Analytics\AnalyticsSocialSource::normalize('fakefacebook.com') === null, 'Exact social domains or aliases only.');
-echo "Website report: 10 aggregate checks passed.\n";
+check($report['channels'][0]['checkoutStarted'] === 1 && $report['channels'][0]['checkoutCompleted'] === 1
+    && $report['channels'][1]['checkoutCompleted'] === 0, 'Source confirmation counts sessions once even on repeated confirmation views.');
+echo "Website report: 11 aggregate checks passed.\n";
