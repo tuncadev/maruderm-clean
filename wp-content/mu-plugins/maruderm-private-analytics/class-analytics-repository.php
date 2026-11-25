@@ -189,6 +189,11 @@ final class AnalyticsRepository
             'cells' => $cells];
     }
 
+    public function websiteReport(\DateTimeImmutable $start, \DateTimeImmutable $end): array
+    {
+        return (new AnalyticsWebsiteReport($this->database, $this->tableName()))->get($start, $end);
+    }
+
     /** @return array<string, mixed> */
     public function report(int $days): array
     {
