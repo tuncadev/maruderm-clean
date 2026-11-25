@@ -61,7 +61,7 @@ final class AnalyticsWebsiteReport
             }
         }
         $channels = $this->rows("SELECT {$source} AS source, {$medium} AS medium, COUNT(*) AS sessions,
-            SUM(cohorts.checkout_started) AS checkoutStarted {$groups}
+            SUM(cohorts.checkout_started) AS checkoutStarted, SUM(cohorts.checkout_completed) AS checkoutCompleted {$groups}
             LEFT JOIN {$this->table} AS tag ON tag.id = cohorts.first_utm
             LEFT JOIN {$this->table} AS landing ON landing.id = cohorts.first_page
             GROUP BY 1, 2 ORDER BY sessions DESC, 1, 2 LIMIT {$cap}");
@@ -93,7 +93,7 @@ final class AnalyticsWebsiteReport
             'partial' => $effectiveFrom > $from,
             'summary' => array_map('intval', $counts),
             'daily' => array_values($daily),
-            'channels' => $this->castCounts($channels, ['sessions', 'checkoutStarted']),
+            'channels' => $this->castCounts($channels, ['sessions', 'checkoutStarted', 'checkoutCompleted']),
             'socials' => $this->castCounts($socials, ['sessions']),
             'landingPages' => $this->castCounts($landingPages, ['sessions', 'addToCart', 'checkoutStarted']),
             'campaigns' => $this->castCounts($campaigns, ['sessions', 'checkoutStarted', 'checkoutCompleted']),
