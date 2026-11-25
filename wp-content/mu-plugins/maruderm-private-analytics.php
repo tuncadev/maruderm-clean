@@ -18,6 +18,7 @@ require_once __DIR__ . '/maruderm-private-analytics/class-analytics-repository.p
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-exclusion-policy.php';
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-rest-controller.php';
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-heatmap-controller.php';
+require_once __DIR__ . '/maruderm-private-analytics/class-analytics-website-report.php';
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-xlsx-writer.php';
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-session-exporter.php';
 require_once __DIR__ . '/maruderm-private-analytics/class-analytics-admin-page.php';
