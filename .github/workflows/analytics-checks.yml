@@ -1,0 +1,29 @@
+name: Analytics safety
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'wp-content/mu-plugins/maruderm-private-analytics/**'
+      - 'scripts/test-analytics-website-report.php'
+      - '.github/workflows/analytics-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: Validate analytics aggregates
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite
+          coverage: none
+      - run: |
+          php -l wp-content/mu-plugins/maruderm-private-analytics/class-analytics-website-report.php
+          php scripts/test-analytics-website-report.php
