@@ -61,4 +61,42 @@ check($report['socials'] === [['site' => 'instagram', 'sessions' => 2]], 'Social
 check(Maruderm\Analytics\AnalyticsSocialSource::normalize('l.facebook.com') === 'facebook' && Maruderm\Analytics\AnalyticsSocialSource::normalize('fakefacebook.com') === null, 'Exact social domains or aliases only.');
 check($report['channels'][0]['checkoutStarted'] === 1 && $report['channels'][0]['checkoutCompleted'] === 1
     && $report['channels'][1]['checkoutCompleted'] === 0, 'Source confirmation counts sessions once even on repeated confirmation views.');
-echo "Website report: 11 aggregate checks passed.\n";
+$details = $report['campaigns'][0]['details'];
+check($details['pageViews'] === 3 && $details['threePlusPages'] === 1 && $details['addToCart'] === 1,
+    'Campaign depth and shopping counts use the same cohort as the row.');
+check($details['landingPages'] === [['path' => '/catalog', 'sessions' => 1]]
+    && $details['nextPages'] === [['path' => '/catalog/face', 'sessions' => 1]],
+    'Find the first different next path after the recorded landing, even after a reload.');
+check($report['campaigns'][1]['details']['bounces'] === 1 && $report['campaigns'][1]['details']['nextPages'] === [],
+    'A single page view without recorded interaction bounces.');
+
+$event('session-d', 'page_view', '/tovar/serum', '', $second);
+$event('session-d', 'product_view', '/tovar/serum');
+$event('session-e', 'page_view', '/tovar/serum', '', $second);
+$event('session-e', 'engagement', '/tovar/serum');
+$event('session-f', 'page_view', '/tovar/serum', '', $second);
+$event('session-f', 'page_view', '/ru/account/orders/12345');
+$event('session-f', 'page_view', '/checkout/success');
+$event('session-g', 'page_view', '/tovar/serum', '', $second);
+$event('session-g', 'page_view', '/checkout/payment/success');
+$event('session-h', 'page_view', '/request/internal-id', '', $second);
+$event('session-h', 'scroll_depth', '/request/internal-id');
+$report = (new Maruderm\Analytics\AnalyticsWebsiteReport(new wpdb($fixture), 'events'))->get($from, $day);
+$details = $report['campaigns'][0]['details'];
+check($details['pageViews'] === 9 && $details['onePage'] === 4 && $details['twoPages'] === 1 && $details['threePlusPages'] === 1,
+    'The buckets partition sessions and include repeat page views.');
+check($details['bounces'] === 2 && $details['productViews'] === 1,
+    'Automatic product impressions are not interaction; engagement and scroll are.');
+check($details['nextPages'] === [['path' => '/checkout', 'sessions' => 1], ['path' => '/ru/account', 'sessions' => 1]]
+    && in_array('(other)', array_column($details['landingPages'], 'path'), true)
+    && !str_contains(json_encode($details), '12345') && !str_contains(json_encode($details), 'internal-id')
+    && !array_key_exists('campaign_key', $report['campaigns'][0]), 'Private paths and internal keys do not leak.');
+
+for ($index = 1; $index <= 8; $index++) {
+    $event("rank-{$index}", 'page_view', "/tovar/a{$index}", '', $second);
+    $event("rank-{$index}", 'page_view', "/catalog/b{$index}");
+}
+$report = (new Maruderm\Analytics\AnalyticsWebsiteReport(new wpdb($fixture), 'events'))->get($from, $day);
+check(count($report['campaigns'][0]['details']['landingPages']) === 5
+    && count($report['campaigns'][0]['details']['nextPages']) === 5, 'Paths are bounded per row and group.');
+echo "Website report: 18 aggregate checks passed.\n";
