@@ -84,6 +84,13 @@ intake and retries, so a later exact KeyCRM match does not depend on another EVA
 Provider changes between the final read and POST cannot be made
 atomic by the WordPress integration.
 
+The existing WooCommerce Orders admin notice (capability `manage_woocommerce`) shows the local count of
+open import holds, the oldest hold age when known, the count of retries not already counted as holds, and the last
+successfully completed scheduler check in UTC. That timestamp is not proof of full provider or queue coverage.
+Before a verified check, missing data is unknown, not zero. Older holds
+without their first-observed timestamp have unknown age until resolved; the health display never retries or
+changes an order. The existing order-specific review warnings remain in the same protected notice.
+
 Read-only preview (no writes, nothing persisted except the EVA token cache):
 
 ```sh

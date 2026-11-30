@@ -28,7 +28,8 @@ function wp_generate_uuid4() { return 'lock'; }
 function maybe_serialize($v) { return serialize($v); }
 function wp_cache_delete($k, $g) { return true; }
 function wc_get_logger() { return new class { public function __call($m, $a) { $GLOBALS['logs'][] = [$m, $a[0]]; } }; }
-function current_user_can($c) { return true; }
+function current_user_can($c) { return $GLOBALS['can_manage_woocommerce'] ?? true; }
+function get_current_screen() { return isset($GLOBALS['test_screen_id']) ? (object) ['id' => $GLOBALS['test_screen_id']] : null; }
 function esc_html($s) { return htmlspecialchars((string) $s); }
 function wp_json_encode($d, $f = 0) { return json_encode($d, $f); }
 function is_wp_error($r) { return false; }
@@ -221,6 +222,54 @@ function fresh(): array {
 }
 $writes = fn(Fixture $f) => count($f->writes);
 
+// Operator health reads local aggregate evidence only, and does not make missing data look empty.
+$health = [Maruderm_Eva_Order_Synchronizer::class, 'healthSummary'];
+$now = strtotime('2026-11-30T11:00:00Z');
+$verifiedAt = '2026-11-30T10:55:00Z';
+$clean = ['preview' => false, 'orders' => []];
+check($health([], $now) === ['open_holds' => null, 'oldest_hold_age_seconds' => null,
+    'retry_without_hold' => null, 'last_verified_sync_at' => null], 'Never-ran health remains unavailable');
+$known = ['checked_at' => $verifiedAt, 'last_run' => $clean];
+check($health($known, $now) === ['open_holds' => 0, 'oldest_hold_age_seconds' => null,
+    'retry_without_hold' => 0, 'last_verified_sync_at' => strtotime($verifiedAt)], 'Clean historical run verifies an empty queue');
+$healthFixture = $known + ['import_holds' => ['8-hold-a' => 'not shown', '8-hold-b' => 'not shown'],
+    'import_hold_since' => ['8-hold-a' => $now - 3660, '8-hold-b' => $now - 120],
+    'retry' => ['8-hold-a' => true, '8-retry-only' => true]];
+$summary = $health($healthFixture, $now);
+check($summary['open_holds'] === 2 && $summary['oldest_hold_age_seconds'] === 3660 && $summary['retry_without_hold'] === 1,
+    'Hold age is oldest first and retry counts do not double-count a hold');
+unset($healthFixture['import_hold_since']['8-hold-a']);
+check($health($healthFixture, $now)['oldest_hold_age_seconds'] === null, 'A legacy hold never invents its age');
+$badRun = ['preview' => false, 'orders' => [['action' => 'error']]];
+check($health(['checked_at' => $verifiedAt, 'last_run' => $badRun], $now)['last_verified_sync_at'] === null, 'Error run is not verified');
+$budgetRun = ['preview' => false, 'budget_exhausted' => true, 'orders' => []];
+check($health(['checked_at' => $verifiedAt, 'last_run' => $budgetRun], $now)['last_verified_sync_at'] === null, 'Budget cutoff is not verified');
+check($health(['last_verified_sync_at' => $verifiedAt, 'last_run' => $badRun], $now)['last_verified_sync_at'] === strtotime($verifiedAt),
+    'Latest error does not overwrite the previous verified timestamp');
+check($health($known + ['import_holds' => null], $now)['open_holds'] === null, 'A missing or corrupt hold map does not show zero');
+
+[$f, $s] = fresh();
+$GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::ENABLED] = true;
+$GLOBALS['test_screen_id'] = 'woocommerce_page_wc-orders';
+$render = function ($s) { ob_start(); $s->notice(); return ob_get_clean(); };
+$GLOBALS['can_manage_woocommerce'] = false;
+check($render($s) === '', 'EVA health notice stays restricted to WooCommerce managers');
+unset($GLOBALS['can_manage_woocommerce']);
+$html = $render($s);
+check(str_contains($html, 'Призупинені імпорти: невідомо') && ! str_contains($html, 'Призупинені імпорти: 0'),
+    'Orders list displays missing data as unknown');
+$GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::STATE] = ['last_verified_sync_at' => $verifiedAt,
+    'import_holds' => ['8-never-print' => 'buyer@example.test'], 'retry' => ['8-never-print' => true]];
+$before = $GLOBALS['options'];
+$html = $render($s);
+check(str_contains($html, 'Призупинені імпорти: 1') && str_contains($html, 'Повторні спроби без призупинення: 0')
+    && ! str_contains($html, 'buyer@example.test') && ! str_contains($html, '8-never-print'),
+    'Summary renders counts only, not IDs, reason text, or buyer data');
+check($GLOBALS['options'] === $before && $f->writes === [], 'Rendering does not write state or contact providers');
+$GLOBALS['test_screen_id'] = 'plugins';
+check($render($s) === '', 'A summary without a legacy warning stays on the orders-list screen');
+unset($GLOBALS['test_screen_id']);
+
 // Late imports must not execute the KeyCRM New-order automations, even on cursor overlap or a regression.
 foreach ([5, 7, 12] as $status) {
     foreach ([null, '20450000000008'] as $ttn) {
@@ -232,10 +281,14 @@ foreach ([5, 7, 12] as $status) {
         $report = $s->sync($f, false);
         check($report['orders'][0]['action'] === 'review' && $f->writes === [] && $f->crm === [], 'Late order never creates a KeyCRM order');
         check(isset(get_option(Maruderm_Eva_Order_Synchronizer::STATE)['import_holds']['8-held']), 'Late hold persists');
+        $firstSeen = get_option(Maruderm_Eva_Order_Synchronizer::STATE)['import_hold_since']['8-held'] ?? null;
+        check(is_int($firstSeen), 'A new hold gets an observed timestamp');
+        $GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::STATE]['import_hold_since']['8-held'] = $firstSeen - 300;
         $f->eva['8-held']['status'] = 1;
         $f->eva['8-held']['tracking_number'] = null;
         $report = $s->sync($f, false);
         check($report['orders'][0]['action'] === 'review' && $f->writes === [], 'Regressed order does not clear the hold');
+        check(get_option(Maruderm_Eva_Order_Synchronizer::STATE)['import_hold_since']['8-held'] === $firstSeen - 300, 'Recheck preserves first-observed age');
     }
 }
 foreach ([1, 11] as $status) {
@@ -327,6 +380,9 @@ $f->eva['8-linked']['status'] = 5;
 $f->eva['8-linked']['tracking_number'] = '20450000000009';
 $report = $s->sync($f, false);
 check($report['orders'][0]['action'] === 'matched' && $f->writes === [], 'Matching existing TTN resolves a linked late hold without rewriting');
+$closedState = get_option(Maruderm_Eva_Order_Synchronizer::STATE);
+check(! isset($closedState['import_holds']['8-linked']) && ! isset($closedState['import_hold_since']['8-linked'])
+    && $health($closedState, time())['open_holds'] === 0, 'Verified link removes the hold and its timestamp from aggregate health');
 $f->eva['8-linked']['tracking_number'] = null;
 $f->crm[66]['status_id'] = 10;
 $report = $s->sync($f, false);
