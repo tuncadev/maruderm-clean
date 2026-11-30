@@ -66,6 +66,7 @@ final class Maruderm_Eva_Order_Synchronizer
         $state = get_option(self::STATE, []);
         $links = get_option(self::LINKS, []);
         $report = ['preview' => $preview, 'orders' => []];
+        $collectionInterrupted = false;
 
         $cursor = max(strtotime($since), (int) ($state['eva_cursor'] ?? 0) - self::OVERLAP);
         $retry = array_keys($state['retry'] ?? []);
@@ -144,13 +145,18 @@ final class Maruderm_Eva_Order_Synchronizer
             } catch (Throwable $e) {
                 $row = array_merge($row, ['action' => 'error', 'reason' => $e->getMessage()]);
                 $state['retry'][$evaId] = true;
-                if (in_array($e->getCode(), [401, 403, 429], true)) { $report['orders'][] = $row; break; }
+                if (in_array($e->getCode(), [401, 403, 429], true)) {
+                    $report['orders'][] = $row;
+                    $collectionInterrupted = true;
+                    break;
+                }
             }
             $report['orders'][] = $row;
         }
 
-        $report['orders'] = array_merge($report['orders'], $this->reconcile($client, $links, $state, $preview));
+        $report['orders'] = array_merge($report['orders'], $this->reconcile($client, $links, $state, $preview, $collectionInterrupted));
         $report['budget_exhausted'] = $this->outOfTime();
+        $report['collection_interrupted'] = $collectionInterrupted;
         if (! $preview) {
             if ($newest) { $state['eva_cursor'] = max((int) ($state['eva_cursor'] ?? 0), $newest); }
             update_option(self::LINKS, $links, false);
@@ -176,7 +182,7 @@ final class Maruderm_Eva_Order_Synchronizer
         return array_slice(array_merge($later, $earlier), 0, self::IMPORT_HOLD_RECHECK_BATCH);
     }
 
-    private function reconcile(object $client, array &$links, array &$state, bool $preview): array
+    private function reconcile(object $client, array &$links, array &$state, bool $preview, bool &$collectionInterrupted): array
     {
         $open = array_keys(array_filter($links, fn($l) => empty($l['closed'])));
         sort($open);
@@ -219,7 +225,11 @@ final class Maruderm_Eva_Order_Synchronizer
                 }
             } catch (Throwable $e) {
                 $row = array_merge($row, ['action' => 'error', 'reason' => $e->getMessage()]);
-                if (in_array($e->getCode(), [401, 403, 429], true)) { $rows[] = $row; break; }
+                if (in_array($e->getCode(), [401, 403, 429], true)) {
+                    $rows[] = $row;
+                    $collectionInterrupted = true;
+                    break;
+                }
             }
             $rows[] = $row;
             $state['reconcile_after'] = $evaId;
@@ -393,10 +403,18 @@ final class Maruderm_Eva_Order_Synchronizer
 
     private static function cleanRun(mixed $report): bool
     {
+        return self::completedObservedRun($report) && ! in_array('error', array_column($report['orders'], 'action'), true);
+    }
+
+    private static function completedObservedRun(mixed $report): bool
+    {
         if (! is_array($report) || ($report['preview'] ?? null) !== false || ! is_array($report['orders'] ?? null)
-            || ! empty($report['budget_exhausted'])) { return false; }
+            || ! array_is_list($report['orders'])) { return false; }
+        foreach (['budget_exhausted', 'collection_interrupted'] as $flag) {
+            if (array_key_exists($flag, $report) && $report[$flag] !== false) { return false; }
+        }
         foreach ($report['orders'] as $row) {
-            if (! is_array($row) || ! is_string($row['action'] ?? null) || $row['action'] === 'error') { return false; }
+            if (! is_array($row) || ! is_string($row['action'] ?? null) || trim($row['action']) === '') { return false; }
         }
         return true;
     }
@@ -406,9 +424,7 @@ final class Maruderm_Eva_Order_Synchronizer
     {
         $state = is_array($state) ? $state : [];
         $last = $state['last_verified_sync_at'] ?? (self::cleanRun($state['last_run'] ?? null) ? ($state['checked_at'] ?? null) : null);
-        $at = is_string($last) && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/D', $last)
-            ? strtotime($last) : false;
-        $verified = $at !== false && $at > 0 && $at <= $now ? $at : null;
+        $verified = self::checkedTimestamp($last, $now);
         $holds = array_key_exists('import_holds', $state) ? $state['import_holds'] : ($verified !== null ? [] : null);
         $retry = array_key_exists('retry', $state) ? $state['retry'] : ($verified !== null ? [] : null);
         $oldest = null;
@@ -427,6 +443,23 @@ final class Maruderm_Eva_Order_Synchronizer
             'retry_without_hold' => is_array($retry) && is_array($holds) ? count(array_diff_key($retry, $holds)) : null,
             'last_verified_sync_at' => $verified,
         ];
+    }
+
+    /** An observer needs the last completed attempt, even when that attempt recorded order errors. */
+    public static function observerSummary(mixed $state, int $now): array
+    {
+        $report = is_array($state) ? ($state['last_run'] ?? null) : null;
+        $hasObservation = self::completedObservedRun($report);
+        return self::healthSummary($state, $now) + [
+            'observed_sync_at' => $hasObservation ? self::checkedTimestamp($state['checked_at'] ?? null, $now) : null,
+        ];
+    }
+
+    private static function checkedTimestamp(mixed $value, int $now): ?int
+    {
+        $at = is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/D', $value)
+            ? strtotime($value) : false;
+        return $at !== false && $at > 0 && $at <= $now ? $at : null;
     }
 
     public function notice(): void

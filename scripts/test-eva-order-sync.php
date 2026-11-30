@@ -5,6 +5,7 @@ define('HOUR_IN_SECONDS', 3600);
 require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-eva-order-sync/class-policy.php';
 require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-eva-order-sync/class-order-mapper.php';
 require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-eva-order-sync/class-synchronizer.php';
+require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-eva-order-sync/class-hold-observer.php';
 
 $checks = 0;
 function check(bool $ok, string $name): void {
@@ -168,6 +169,7 @@ final class Fixture {
     public int $nextId = 100;
     public ?Closure $beforeWrite = null;
     public bool $throttle = false;
+    public ?int $rejectOrderLookup = null;
     public function eva(string $method, string $path, ?array $body = null): array {
         if ($this->throttle) { throw new RuntimeException('API HTTP 429', 429); }
         if ($method === 'GET' && str_starts_with($path, '/orders?')) {
@@ -192,6 +194,7 @@ final class Fixture {
             return ['data' => str_contains($path, '8682397030758') ? [['sku' => '8682397030758', 'product' => ['name' => 'Repair Cream']]] : []];
         }
         if ($method === 'GET' && str_starts_with($path, '/order?')) {
+            if ($this->rejectOrderLookup !== null) { throw new RuntimeException('Fixture order lookup interrupted', $this->rejectOrderLookup); }
             $rows = array_values($this->crm);
             if (preg_match('/filter\[source_uuid\]=([^&]+)/', $path, $m)) {
                 $rows = array_values(array_filter($rows, fn($o) => (string) $o['source_uuid'] === rawurldecode($m[1])));
@@ -247,6 +250,82 @@ check($health(['checked_at' => $verifiedAt, 'last_run' => $budgetRun], $now)['la
 check($health(['last_verified_sync_at' => $verifiedAt, 'last_run' => $badRun], $now)['last_verified_sync_at'] === strtotime($verifiedAt),
     'Latest error does not overwrite the previous verified timestamp');
 check($health($known + ['import_holds' => null], $now)['open_holds'] === null, 'A missing or corrupt hold map does not show zero');
+
+// Passive observer uses only each sanitized completed check, not polling frequency or real order IDs.
+$source = [Maruderm_Eva_Order_Synchronizer::class, 'observerSummary'];
+$evaluate = [Maruderm_Eva_Hold_Observer::class, 'evaluate'];
+$sample = static fn($at, $holds = 0, $age = null, $retries = 0) =>
+    ['observed_sync_at' => $at, 'open_holds' => $holds, 'oldest_hold_age_seconds' => $age, 'retry_without_hold' => $retries];
+$isolatedSnapshot = $source(['checked_at' => gmdate('c', $now), 'last_verified_sync_at' => $verifiedAt, 'last_run' => $badRun,
+    'retry' => ['8-private' => true], 'import_holds' => [], 'error' => 'do-not-copy@example.test'], $now);
+check($isolatedSnapshot['observed_sync_at'] === $now && $isolatedSnapshot['last_verified_sync_at'] === strtotime($verifiedAt),
+    'An error-containing completed check advances observation, not the last successful check');
+check($isolatedSnapshot['retry_without_hold'] === 1 && ! str_contains(json_encode($isolatedSnapshot), 'private')
+    && ! str_contains(json_encode($isolatedSnapshot), '@'), 'Observer receives only sanitized local aggregate evidence');
+check($source(['checked_at' => gmdate('c', $now), 'last_run' => ['preview' => true, 'orders' => []]], $now)['observed_sync_at'] === null,
+    'A preview is not a completed observation');
+foreach ([$budgetRun, ['preview' => false, 'budget_exhausted' => null, 'orders' => []],
+    ['preview' => false, 'collection_interrupted' => true, 'orders' => []],
+    ['preview' => false, 'orders' => [['action' => null]]], ['preview' => false, 'orders' => ['bogus-key' => ['action' => 'matched']]]] as $invalidRun) {
+    $invalidObservation = $source(['checked_at' => gmdate('c', $now), 'last_run' => $invalidRun,
+        'import_holds' => [], 'retry' => []], $now);
+    check($invalidObservation['observed_sync_at'] === null, 'Explicit partial and malformed reports do not count as completed observations');
+}
+[$f, $s] = fresh();
+$f->eva['8-interrupted'] = eva('8-interrupted');
+$f->rejectOrderLookup = 429;
+$haltedRun = $s->sync($f, false);
+check($haltedRun['collection_interrupted'] === true && $haltedRun['budget_exhausted'] === false && $f->writes === [],
+    'Provider-throttled early exit flags a partial batch without writes');
+check($source(['checked_at' => gmdate('c', $now), 'last_run' => $haltedRun, 'import_holds' => [], 'retry' => []], $now)['observed_sync_at'] === null,
+    'A completed timestamp cannot turn an explicitly interrupted run into a valid sample');
+
+$o = $evaluate([], null, $now);
+check($o['signals'] === ['observer_unavailable'] && $o['state']['holds'] === 'unknown', 'Missing first observation signals unavailable, not clear');
+check($evaluate([], $o['state'], $now + 1)['signals'] === [], 'Unavailable observation is deduplicated');
+$o = $evaluate($sample($now, 1, 1799, 1), $o['state'], $now);
+check($o['signals'] === ['observer_recovered'] && $o['state']['holds'] === 'pending' && $o['state']['consecutive_retry_checks'] === 1,
+    'Recovery reports once while a young hold and short retry streak remain pending');
+$o = $evaluate($sample($now, 0, null, 0), $o['state'], $now + 1);
+check($o['signals'] === [] && $o['state']['holds'] === 'pending' && $o['state']['consecutive_retry_checks'] === 1,
+    'An in-place update at the same completed timestamp neither resets a retry streak nor proves recovery');
+$o = $evaluate($sample($now + 300, 1, 1800, 2), $o['state'], $now + 300);
+check($o['signals'] === ['aging_holds_detected'] && $o['state']['consecutive_retry_checks'] === 2,
+    'Age threshold raises a hold event without prematurely raising the retry event');
+$o = $evaluate($sample($now + 600, 1, 2100, 1), $o['state'], $now + 600);
+check($o['signals'] === ['retry_streak_detected'] && $o['state']['retry'] === 'sustained', 'Three distinct completed checks raise one sustained retry event');
+$partial = $source(['checked_at' => gmdate('c', $now + 750), 'last_run' => $budgetRun,
+    'import_holds' => [], 'retry' => []], $now + 750);
+$partialResult = $evaluate($partial, $o['state'], $now + 750);
+check($partialResult['signals'] === ['observer_unavailable'] && $partialResult['state']['observed_sync_at'] === $now + 600
+    && $partialResult['state']['hold_signal_open'] && $partialResult['state']['retry_signal_open'],
+    'Partial zero cannot clear either incident or advance the observation timestamp');
+$partial['retry_without_hold'] = 3;
+check($evaluate($partial, $o['state'], $now + 750)['state']['consecutive_retry_checks'] === 0,
+    'Partial nonzero cannot advance a retry streak');
+check($evaluate($sample($now + 600, 1, 2200, 1), $o['state'], $now + 700)['signals'] === [],
+    'Repeated check does not duplicate aging or retry signals');
+$o = $evaluate($sample($now + 600, 0, null, 0), $o['state'], $now + 1501);
+check($o['signals'] === ['observer_stale'] && $o['state']['holds'] === 'unknown' && $o['state']['hold_signal_open']
+    && $o['state']['retry_signal_open'], 'Stale zero never resolves either latched incident');
+check($evaluate($sample($now + 600), $o['state'], $now + 1502)['signals'] === [], 'Continued stale is deduplicated');
+$o = $evaluate($sample($now + 1510, 1, null, 1), $o['state'], $now + 1510);
+check($o['signals'] === ['observer_recovered'] && $o['state']['holds'] === 'unknown' && $o['state']['retry'] === 'sustained',
+    'Fresh legacy age is unknown and does not falsely resolve an active hold or repeat an active retry notification');
+$o = $evaluate($sample($now + 1810), $o['state'], $now + 1810);
+check($o['signals'] === ['aging_holds_cleared', 'retry_streak_cleared'] && $o['state']['holds'] === 'clear', 'A new verified zero clears both episodes once');
+check($evaluate($sample($now + 1810), $o['state'], $now + 1812)['signals'] === [], 'Fresh zeros do not repeat recovery');
+$o = $evaluate($sample($now + 2110, 1, 2000), $o['state'], $now + 2110);
+check($o['signals'] === ['aging_holds_detected'], 'A new aging episode after a true zero can raise again');
+$o = $evaluate($sample($now + 1800), $o['state'], $now + 2111);
+check($o['signals'] === ['observer_unavailable'] && $o['state']['hold_signal_open'], 'Out-of-order evidence cannot clear an incident');
+$o = $evaluate($sample($now + 2500, 0, null, -1), $o['state'], $now + 2400);
+check($o['signals'] === [] && $o['state']['observer'] === 'unavailable', 'Future timestamps and invalid counts remain unavailable');
+
+$o = $evaluate($sample($now, 0, null, 1), null, $now);
+$o = $evaluate($sample($now + 300, 0, null, 1), $o['state'], $now + 300);
+$o = $evaluate($sample($now + 1300, 0, null, 1), $o['state'], $now + 1300);
+check($o['signals'] === [] && $o['state']['consecutive_retry_checks'] === 1, 'An observation gap cannot inflate a consecutive retry streak');
 
 [$f, $s] = fresh();
 $GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::ENABLED] = true;
