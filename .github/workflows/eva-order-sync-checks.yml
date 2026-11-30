@@ -1,0 +1,39 @@
+name: EVA order sync safety
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'wp-content/mu-plugins/maruderm-eva-order-sync.php'
+      - 'wp-content/mu-plugins/maruderm-eva-order-sync/**'
+      - 'wp-content/mu-plugins/maruderm-novapay-cod-receipt.php'
+      - 'scripts/test-eva-order-sync.php'
+      - '.github/workflows/eva-order-sync-checks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: Lint and run the offline EVA importer fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s globstar
+          php -l wp-content/mu-plugins/maruderm-eva-order-sync.php
+          for file in wp-content/mu-plugins/maruderm-eva-order-sync/**/*.php; do
+            php -l "$file"
+          done
+          php -l wp-content/mu-plugins/maruderm-novapay-cod-receipt.php
+          php -l scripts/test-eva-order-sync.php
+          php scripts/test-eva-order-sync.php
