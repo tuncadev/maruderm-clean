@@ -14,6 +14,7 @@ final class Maruderm_Eva_Order_Synchronizer
     private const LOG = 'maruderm-eva-order-sync';
     private const OVERLAP = 600;
     private const RECONCILE_BATCH = 20;
+    private const IMPORT_HOLD_RECHECK_BATCH = 5;
 
     private float $deadline = 0;
 
@@ -68,10 +69,17 @@ final class Maruderm_Eva_Order_Synchronizer
         $cursor = max(strtotime($since), (int) ($state['eva_cursor'] ?? 0) - self::OVERLAP);
         $retry = array_keys($state['retry'] ?? []);
         [$changed, $newest] = $this->changedOrders($client, $cursor);
+        $holds = $state['import_holds'] ?? [];
+        $heldQueue = $this->importHoldQueue($holds, $links, (string) ($state['import_hold_after'] ?? ''));
+        $freshQueue = array_filter(array_unique(array_merge($retry, array_keys($changed))), static fn($id) => ! isset($holds[$id]));
+        // Always admit fresh/retry work first; a historical hold cannot consume more than a small rotating batch.
+        $queue = array_merge($freshQueue, $heldQueue);
+        $heldRechecks = array_fill_keys($heldQueue, true);
         $crmUnlinked = null;
-        foreach (array_unique(array_merge($retry, array_keys($changed))) as $evaId) {
+        foreach ($queue as $evaId) {
             $evaId = (string) $evaId;
             if ($this->outOfTime()) { break; }
+            if (isset($heldRechecks[$evaId])) { $state['import_hold_after'] = $evaId; }
             if (isset($links[$evaId])) { $links[$evaId]['closed'] = false; continue; }
             $row = ['eva' => $evaId];
             try {
@@ -81,15 +89,24 @@ final class Maruderm_Eva_Order_Synchronizer
                     unset($state['retry'][$evaId]);
                     continue;
                 }
+                $cancelled = in_array(Maruderm_Eva_Order_Policy::sourceStatus($eva), [Maruderm_Eva_Order_Policy::EVA_CANCELED_BUYER, Maruderm_Eva_Order_Policy::EVA_CANCELED_SELLER], true);
+                if (! $cancelled && ($reason = Maruderm_Eva_Order_Policy::createHold($eva)) !== null) {
+                    // Do not turn a previously shipped/ambiguous order into a New import on a later status regression.
+                    $state['import_holds'][$evaId] ??= $reason;
+                }
+                $hold = $state['import_holds'][$evaId] ?? null;
                 $existing = $this->crmBySourceUuid($client, $evaId);
                 if ($existing) {
                     $links[$evaId] = ['crm' => (int) $existing['id'], 'closed' => false];
                     $row += ['crm' => (int) $existing['id'], 'action' => 'linked', 'reason' => 'Знайдено за source_uuid'];
-                } elseif (in_array((int) ($eva['status'] ?? 0), [Maruderm_Eva_Order_Policy::EVA_CANCELED_BUYER, Maruderm_Eva_Order_Policy::EVA_CANCELED_SELLER], true)) {
+                } elseif ($cancelled) {
                     $row += ['action' => 'skipped', 'reason' => 'Скасовано на EVA до імпорту'];
                 } else {
-                    $crmUnlinked ??= $this->unlinkedCrmOrders($client, $links);
-                    $candidates = Maruderm_Eva_Order_Mapper::candidates($eva, $crmUnlinked);
+                    $candidates = [];
+                    if ($hold === null || Maruderm_Eva_Order_Policy::sourceTracking($eva) !== '') {
+                        $crmUnlinked ??= $this->unlinkedCrmOrders($client, $links);
+                        $candidates = Maruderm_Eva_Order_Mapper::candidates($eva, $crmUnlinked, $hold !== null);
+                    }
                     if (count($candidates) > 1) {
                         throw new RuntimeException('Кілька замовлень KeyCRM схожі на це замовлення EVA');
                     }
@@ -97,14 +114,28 @@ final class Maruderm_Eva_Order_Synchronizer
                         $row += ['crm' => $candidates[0], 'action' => $preview ? 'would_adopt' : 'adopted', 'reason' => 'Замовлення внесено вручну'];
                         // Links persist only outside preview; the in-memory link lets preview show the follow-up decision.
                         $links[$evaId] = ['crm' => $candidates[0], 'closed' => false];
+                    } elseif ($hold !== null) {
+                        $row += ['action' => 'review', 'reason' => $hold];
                     } else {
-                        $payload = Maruderm_Eva_Order_Mapper::payload($eva, $this->offers($client, $eva));
+                        $offers = $this->offers($client, $eva);
+                        $payload = Maruderm_Eva_Order_Mapper::payload($eva, $offers);
                         if ($preview) {
                             $row += ['action' => 'would_create', 'reason' => 'Нове замовлення EVA', 'skus' => array_column($payload['products'], 'sku')];
                         } else {
-                            $crmId = $this->create($client, $payload);
-                            $links[$evaId] = ['crm' => $crmId, 'closed' => false];
-                            $row += ['crm' => $crmId, 'action' => 'created', 'reason' => 'Створено в KeyCRM'];
+                            // Offer discovery can take time. Re-read the exact EVA order before the side-effecting POST.
+                            $fresh = $client->eva('GET', '/orders/' . rawurlencode($evaId))['data'];
+                            if ((string) ($fresh['id'] ?? '') !== $evaId) { throw new RuntimeException('Невідповідність ідентифікатора EVA'); }
+                            $reason = Maruderm_Eva_Order_Policy::createHold($fresh);
+                            if ($reason !== null) {
+                                $state['import_holds'][$evaId] ??= $reason;
+                                $row += ['action' => 'review', 'reason' => $reason];
+                            } elseif (Maruderm_Eva_Order_Mapper::payload($fresh, $offers) !== $payload) {
+                                throw new RuntimeException('Замовлення змінилося під час перевірки; повторна перевірка наступним запуском');
+                            } else {
+                                $crmId = $this->create($client, $payload);
+                                $links[$evaId] = ['crm' => $crmId, 'closed' => false];
+                                $row += ['crm' => $crmId, 'action' => 'created', 'reason' => 'Створено в KeyCRM'];
+                            }
                         }
                     }
                 }
@@ -126,6 +157,16 @@ final class Maruderm_Eva_Order_Synchronizer
         return $report;
     }
 
+    /** @return list<string> Unlinked holds, rotated independently of the EVA incremental cursor. */
+    private function importHoldQueue(array $holds, array $links, string $after): array
+    {
+        $ids = array_map('strval', array_keys(array_diff_key($holds, $links)));
+        sort($ids, SORT_STRING);
+        $later = array_filter($ids, static fn(string $id) => strcmp($id, $after) > 0);
+        $earlier = array_filter($ids, static fn(string $id) => strcmp($id, $after) <= 0);
+        return array_slice(array_merge($later, $earlier), 0, self::IMPORT_HOLD_RECHECK_BATCH);
+    }
+
     private function reconcile(object $client, array &$links, array &$state, bool $preview): array
     {
         $open = array_keys(array_filter($links, fn($l) => empty($l['closed'])));
@@ -142,6 +183,15 @@ final class Maruderm_Eva_Order_Synchronizer
                 for ($step = 0; $step < 2; $step++) {
                     [$crm, $eva] = $this->pair($client, $crmId, $evaId);
                     $decision = Maruderm_Eva_Order_Policy::decide($crm, $eva);
+                    if (isset($state['import_holds'][$evaId])) {
+                        $evaTtn = Maruderm_Eva_Order_Policy::sourceTracking($eva);
+                        $crmTtn = trim((string) ($crm['shipping']['tracking_code'] ?? ''));
+                        if ($decision['action'] !== 'matched' || $evaTtn === '' || $crmTtn === '' || ! hash_equals($evaTtn, $crmTtn)) {
+                            $row += ['action' => 'review', 'reason' => $state['import_holds'][$evaId]];
+                            break;
+                        }
+                        unset($state['import_holds'][$evaId]);
+                    }
                     if ($decision['action'] === 'push_eva' && ! get_option(self::PUSH, false)) {
                         $decision = ['target' => null, 'action' => 'manual', 'reason' => 'Оновіть статус на EVA вручну: ' . $decision['reason']];
                     }

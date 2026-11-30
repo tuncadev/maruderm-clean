@@ -90,9 +90,10 @@ final class Maruderm_Eva_Order_Mapper
      * A hand-entered KeyCRM order matches an EVA order by its TTN, or else by recipient phone,
      * identical SKU quantities and total. Returns candidate KeyCRM IDs; callers adopt only one.
      */
-    public static function candidates(array $eva, array $crmOrders): array
+    public static function candidates(array $eva, array $crmOrders, bool $requireTracking = false): array
     {
-        $evaTtn = trim((string) ($eva['tracking_number'] ?? ''));
+        $evaTtn = Maruderm_Eva_Order_Policy::sourceTracking($eva);
+        if ($requireTracking && $evaTtn === '') { return []; }
         $phones = array_filter([self::digits($eva['customer']['phone'] ?? ''), self::digits($eva['recipient']['phone'] ?? '')]);
         $lines = [];
         foreach ($eva['items'] ?? [] as $item) {
@@ -106,6 +107,7 @@ final class Maruderm_Eva_Order_Mapper
             }
             $ttn = trim((string) ($crm['shipping']['tracking_code'] ?? ''));
             if ($evaTtn !== '' && $ttn !== '' && hash_equals($evaTtn, $ttn)) { $byTtn[] = (int) $crm['id']; continue; }
+            if ($requireTracking) { continue; }
             $crmLines = [];
             foreach ($crm['products'] ?? [] as $p) {
                 $sku = (string) ($p['offer']['sku'] ?? $p['sku'] ?? '');

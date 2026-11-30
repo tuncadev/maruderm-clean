@@ -25,8 +25,9 @@ buyer confirmation within 48 h, ship within 72 h; missed deadlines auto-cancel w
 
 | Event | Action |
 | --- | --- |
-| New EVA order created on/after the start date | Create KeyCRM order (source 9, `source_uuid` = EVA ID), stage New |
-| Matching hand-entered source 9 order exists (same TTN, else phone + SKU quantities + total) | Adopt: link locally, no KeyCRM write |
+| EVA order created on/after the start date, explicitly New (1) or seller-confirmed (11), with no tracking | Create KeyCRM order (source 9, `source_uuid` = EVA ID), stage New |
+| Matching hand-entered source 9 order exists | Adopt: link locally, no KeyCRM write. For late/held orders require one exact nonempty TTN match; phone + SKU quantities + total is only a fallback for ordinary new imports. |
+| Unlinked EVA order is already buyer-confirmed/shipped/delivered (12/5/7), already has tracking, or has an unknown status | Review in WordPress; never enter KeyCRM as New. The hold persists through retries and source status regressions. An existing KeyCRM link resumes reconciliation only once both systems agree on the tracking number. |
 | KeyCRM 2, 8, 9, 10 or 12 while EVA is 1 | EVA → 11 (only with push enabled; otherwise reported as manual) |
 | KeyCRM has a TTN and is 8/9/10/12 while EVA is 11 | EVA → 12 with that TTN (only with push enabled) |
 | Same TTN in KeyCRM and EVA (pasted by hand) | Matched; a different TTN is reviewed |
@@ -41,7 +42,7 @@ buyer confirmation within 48 h, ship within 72 h; missed deadlines auto-cancel w
 - The store accepts cash on delivery only; NovaPay pays the seller directly. LiqPay orders and deliveries other than a Nova Poshta
   branch or parcel locker (courier, Ukrposhta, Meest) are not imported and appear for manual handling.
 - Owner clarification 2026-11-12: new KeyCRM order lines use the published Ukrainian WooCommerce sellable name matched by exact SKU. Both the active KeyCRM offer and Ukrainian WooCommerce match must be unique; missing, ambiguous or nonlocalized names block import. English KeyCRM catalog names remain unchanged. Existing orders are not renamed.
-- SMS triggers 11/12 are scoped to sources 2/3/7 and do not fire for source 9.
+- On 2026-11-27, the KeyCRM audit recorded SMS triggers 11/12 and TTN trigger 22 for an EVA source 9 backfill. Do not rely on older source-filter notes to suppress these actions.
 
 Production: push enabled by the owner on 2026-10-21 (first push: EVA 8-083147915 → 12 with TTN). Push to EVA is off by default (`maruderm_eva_order_sync_push_enabled`): managers create the TTN in KeyCRM and
 paste it into the EVA cabinet themselves. The synchronizer then only imports orders, mirrors EVA cancellations,
@@ -71,8 +72,17 @@ host hook. Disabled until `maruderm_eva_order_sync_enabled` is true; `maruderm_e
 is required. Links live in `maruderm_eva_order_sync_links`; state, retries and review rows in
 `maruderm_eva_order_sync_state` (Ukrainian admin notice); log source `maruderm-eva-order-sync`.
 
-Every write re-reads both systems, aborts on any change, and is read back. Writes are never retried in the same
-run; failed imports are retried next run, and a lost link is recovered by `source_uuid` without duplicates.
+Existing-order updates re-read both systems, abort when the decision changes, and are read back. Writes are never
+retried in the same run. Failed imports are retried next run, and a lost link is recovered by `source_uuid` without duplicates.
+Before a fresh order POST, the importer re-reads that exact EVA order after resolving its SKUs. It rechecks status and
+tracking and compares the mapped create payload; irrelevant provider metadata or object property order does not block intake.
+The importer does not
+create a late order and patch tracking afterward: KeyCRM can fire its New-order SMS before any follow-up write.
+A hold records only the EVA ID and reason in existing WordPress sync state; it does not create a label, send
+an SMS, or replay payment on unlinked orders. Up to five unlinked holds are rechecked in rotation after normal
+intake and retries, so a later exact KeyCRM match does not depend on another EVA update or block fresh orders.
+Provider changes between the final read and POST cannot be made
+atomic by the WordPress integration.
 
 Read-only preview (no writes, nothing persisted except the EVA token cache):
 

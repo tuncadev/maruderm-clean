@@ -160,6 +160,8 @@ check(count(Maruderm_Eva_Order_Mapper::candidates(eva(), [crm(36, 1), crm(37, 1)
 // Synchronizer against in-memory EVA and KeyCRM.
 final class Fixture {
     public array $eva = [];
+    public ?array $evaListOnly = null;
+    public array $evaDetailReads = [];
     public array $crm = [];
     public array $writes = [];
     public int $nextId = 100;
@@ -168,12 +170,13 @@ final class Fixture {
     public function eva(string $method, string $path, ?array $body = null): array {
         if ($this->throttle) { throw new RuntimeException('API HTTP 429', 429); }
         if ($method === 'GET' && str_starts_with($path, '/orders?')) {
-            $list = array_values(array_map(fn($o) => array_diff_key($o, ['items' => 1, 'shipping' => 1]), $this->eva));
+            $orders = $this->evaListOnly === null ? $this->eva : array_intersect_key($this->eva, array_flip($this->evaListOnly));
+            $list = array_values(array_map(fn($o) => array_diff_key($o, ['items' => 1, 'shipping' => 1]), $orders));
             return ['success' => true, 'data' => $list, 'pagination' => ['count' => count($list), 'page' => 1, 'page_size' => 100]];
         }
         preg_match('#^/orders/([^/]+)(/status)?$#', $path, $m);
         $id = rawurldecode($m[1]);
-        if ($method === 'GET') { return ['success' => true, 'data' => $this->eva[$id]]; }
+        if ($method === 'GET') { $this->evaDetailReads[] = $id; return ['success' => true, 'data' => $this->eva[$id]]; }
         if ($this->beforeWrite) { ($this->beforeWrite)($this); }
         $allowed = [1 => [9, 10, 11], 11 => [12, 9, 10], 12 => [9, 10]];
         check(in_array($body['status'], $allowed[$this->eva[$id]['status']] ?? [], true), 'Only permitted EVA transitions');
@@ -217,6 +220,149 @@ function fresh(): array {
     return [new Fixture(), new Maruderm_Eva_Order_Synchronizer()];
 }
 $writes = fn(Fixture $f) => count($f->writes);
+
+// Late imports must not execute the KeyCRM New-order automations, even on cursor overlap or a regression.
+foreach ([5, 7, 12] as $status) {
+    foreach ([null, '20450000000008'] as $ttn) {
+        [$f, $s] = fresh();
+        $f->eva['8-held'] = eva('8-held', $status, ['tracking_number' => $ttn]);
+        $report = $s->sync($f, true);
+        check($report['orders'][0]['action'] === 'review' && $f->writes === [], 'Late preview holds without writes');
+        check(! isset(get_option(Maruderm_Eva_Order_Synchronizer::STATE, [])['import_holds']), 'Late preview does not persist the hold');
+        $report = $s->sync($f, false);
+        check($report['orders'][0]['action'] === 'review' && $f->writes === [] && $f->crm === [], 'Late order never creates a KeyCRM order');
+        check(isset(get_option(Maruderm_Eva_Order_Synchronizer::STATE)['import_holds']['8-held']), 'Late hold persists');
+        $f->eva['8-held']['status'] = 1;
+        $f->eva['8-held']['tracking_number'] = null;
+        $report = $s->sync($f, false);
+        check($report['orders'][0]['action'] === 'review' && $f->writes === [], 'Regressed order does not clear the hold');
+    }
+}
+foreach ([1, 11] as $status) {
+    [$f, $s] = fresh();
+    $f->eva['8-fresh'] = eva('8-fresh', $status);
+    $s->sync($f, false);
+    $s->sync($f, false);
+    check(count($f->writes) === 1 && $f->writes[0][0] === 'crm' && $f->writes[0][1] === 'POST', 'Explicit fresh status creates once across replay');
+}
+foreach ([[1, '20450000000008'], [11, '20450000000008'], [11, ['malformed']], ['1oops', null], [99, null]] as [$status, $ttn]) {
+    [$f, $s] = fresh();
+    $f->eva['8-risky'] = eva('8-risky', 1, ['tracking_number' => $ttn]);
+    $f->eva['8-risky']['status'] = $status;
+    $report = $s->sync($f, false);
+    check($report['orders'][0]['action'] === 'review' && $f->writes === [], 'Conflicting tracking or malformed/unknown status holds without writes');
+}
+
+// A second direct read closes the long offer-discovery window before the side-effecting provider call.
+[$f, $s] = fresh();
+$f->eva['8-race'] = eva('8-race');
+$wrapped = new class($f) {
+    private int $reads = 0;
+    public function __construct(private Fixture $f) {}
+    public function eva($method, $path, $body = null) {
+        if ($method === 'GET' && $path === '/orders/8-race' && ++$this->reads === 2) {
+            $this->f->eva['8-race']['status'] = 5;
+            $this->f->eva['8-race']['tracking_number'] = '20450000000008';
+        }
+        return $this->f->eva($method, $path, $body);
+    }
+    public function crm($method, $path, $body = null) { return $this->f->crm($method, $path, $body); }
+};
+$report = $s->sync($wrapped, false);
+check($report['orders'][0]['action'] === 'review' && $f->writes === [], 'Fresh-to-shipped race holds before POST');
+check(isset(get_option(Maruderm_Eva_Order_Synchronizer::STATE)['import_holds']['8-race']), 'Fresh-to-shipped race persists the hold');
+
+foreach (['metadata', 'financial', 'recipient', 'sku'] as $change) {
+    [$f, $s] = fresh();
+    $f->eva['8-drift'] = eva('8-drift');
+    $readDrift = new class($f, $change) {
+        private int $reads = 0;
+        public function __construct(private Fixture $f, private string $change) {}
+        public function eva($method, $path, $body = null) {
+            $result = $this->f->eva($method, $path, $body);
+            if ($method !== 'GET' || $path !== '/orders/8-drift' || ++$this->reads !== 2) { return $result; }
+            $row = &$result['data'];
+            switch ($this->change) {
+                case 'metadata':
+                    $row = array_reverse($row, true);
+                    $row['provider_noise'] = 'irrelevant value';
+                    $row['updated'] = '2026-10-20T08:00:01Z';
+                    break;
+                case 'financial':
+                    $row['items'][0]['price'] = '620.00';
+                    $row['price'] = 620.0;
+                    break;
+                case 'recipient':
+                    $row['recipient']['phone'] = '0500000008';
+                    break;
+                case 'sku':
+                    $row['items'][0]['article'] = '8682397030000';
+                    break;
+            }
+            return $result;
+        }
+        public function crm($method, $path, $body = null) { return $this->f->crm($method, $path, $body); }
+    };
+    $report = $s->sync($readDrift, false);
+    if ($change === 'metadata') {
+        $s->sync($f, false);
+        check($report['orders'][0]['action'] === 'created' && count($f->writes) === 1, 'Irrelevant metadata and key order do not stop one valid import');
+    } else {
+        check($report['orders'][0]['action'] === 'error' && $f->writes === [] && $f->crm === [], 'Changed mapped ' . $change . ' does not reach POST');
+        check(isset(get_option(Maruderm_Eva_Order_Synchronizer::STATE)['retry']['8-drift']), 'A changed payload is retried from new data, not posted stale');
+    }
+}
+
+[$f, $s] = fresh();
+$f->eva['8-linked'] = eva('8-linked', 5, ['tracking_number' => '20450000000008']);
+$f->crm[66] = crm(66, 1, '8-linked', '20450000000009');
+$report = $s->sync($f, false);
+check(array_column($report['orders'], 'action') === ['linked', 'review'] && $f->writes === [], 'Known source ID links without replacing a conflicting TTN');
+$f->eva['8-linked']['status'] = 1;
+$f->eva['8-linked']['tracking_number'] = null;
+$f->crm[66]['status_id'] = 2;
+$report = $s->sync($f, false);
+check($report['orders'][0]['action'] === 'review' && $f->writes === [], 'A linked late hold prevents writes after source regression');
+$f->eva['8-linked']['status'] = 5;
+$f->eva['8-linked']['tracking_number'] = '20450000000009';
+$report = $s->sync($f, false);
+check($report['orders'][0]['action'] === 'matched' && $f->writes === [], 'Matching existing TTN resolves a linked late hold without rewriting');
+$f->eva['8-linked']['tracking_number'] = null;
+$f->crm[66]['status_id'] = 10;
+$report = $s->sync($f, false);
+check($report['orders'][0]['action'] === 'review' && $f->writes === [], 'Already-linked shipped order with a missing EVA TTN requires review');
+
+[$f, $s] = fresh();
+$f->eva['8-ambiguous'] = eva('8-ambiguous', 5, ['tracking_number' => '20450000000008']);
+$f->crm[66] = crm(66, 10, '', '20450000000009');
+$report = $s->sync($f, false);
+check($report['orders'][0]['action'] === 'review' && $f->writes === [] && ! isset(get_option(Maruderm_Eva_Order_Synchronizer::LINKS)['8-ambiguous']), 'Matching phone/total is insufficient when late tracking conflicts');
+$f->crm[67] = crm(67, 10, '', '20450000000008');
+$f->crm[68] = crm(68, 10, '', '20450000000008');
+$report = $s->sync($f, false);
+check($report['orders'][0]['action'] === 'error' && $f->writes === [], 'Multiple exact late tracking matches do not auto-link');
+unset($f->crm[68]);
+$f->evaListOnly = [];
+$report = $s->sync($f, false);
+check($report['orders'][0]['action'] === 'adopted' && $f->writes === [], 'One exact late tracking match adopts without an EVA changed-order entry');
+
+[$f, $s] = fresh();
+for ($n = 1; $n <= 7; $n++) {
+    $id = '8-held-' . $n;
+    $f->eva[$id] = eva($id, 7);
+    $GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::STATE]['import_holds'][$id] = 'Fixture hold';
+    $GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::STATE]['retry'][$id] = true;
+}
+$f->eva['8-fresh-priority'] = eva('8-fresh-priority');
+$f->evaListOnly = ['8-fresh-priority'];
+$s->sync($f, false);
+check($f->evaDetailReads[0] === '8-fresh-priority' && count($f->writes) === 1, 'Fresh intake precedes held rechecks even when holds were in retry');
+$detailHolds = fn(Fixture $f) => array_values(array_filter($f->evaDetailReads, fn($id) => str_starts_with($id, '8-held-')));
+check($detailHolds($f) === ['8-held-1', '8-held-2', '8-held-3', '8-held-4', '8-held-5'], 'Only five holds are revisited each cycle');
+$f->evaDetailReads = [];
+$f->evaListOnly = [];
+$s->sync($f, false);
+check($detailHolds($f) === ['8-held-6', '8-held-7', '8-held-1', '8-held-2', '8-held-3'] && count($f->writes) === 1, 'Recheck rotation reaches later holds without new provider writes');
 
 // Preview never writes and shows adoption of today's hand-entered order.
 [$f, $s] = fresh();
