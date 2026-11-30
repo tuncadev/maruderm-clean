@@ -91,6 +91,15 @@ Before a verified check, missing data is unknown, not zero. Older holds
 without their first-observed timestamp have unknown age until resolved; the health display never retries or
 changes an order. The existing order-specific review warnings remain in the same protected notice.
 
+For offline evaluation, `observerSummary()` provides the same sanitized aggregates and the last completed
+attempt timestamp, which can advance even when the attempt reported errors. The pure
+`Maruderm_Eva_Hold_Observer::evaluate()` accepts that snapshot, the caller's previous returned state, and the
+current UNIX time. It classifies 30-minute holds, retry-only work across three distinct sampled completed checks,
+and observer evidence older than 15 minutes. Samples are not proof that every intervening scheduler run was seen.
+Partial or malformed reports do not count as completed samples. It emits each incident/recovery transition once per episode while
+the caller carries state forward. Missing or stale data never clears an incident, and a different hold cannot
+be identified from counts alone. There is no runtime hook, stored observer state, external message, or retry added.
+
 Read-only preview (no writes, nothing persisted except the EVA token cache):
 
 ```sh
