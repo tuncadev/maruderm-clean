@@ -32,12 +32,42 @@ final class Maruderm_Eva_Order_Policy
     /** EVA requires seller confirmation within 24 hours of creation. */
     public const CONFIRM_WARNING_HOURS = 20;
 
+    /** Only an explicitly unshipped EVA order can safely enter KeyCRM's automatic New-order rules. */
+    public static function createHold(array $eva): ?string
+    {
+        $status = self::sourceStatus($eva);
+        if (in_array($status, [self::EVA_CONFIRMED_BUYER, self::EVA_SHIPPED, self::EVA_DELIVERED], true)) {
+            return 'Замовлення вже має етап відправлення на EVA: перевірте наявне замовлення та ТТН у KeyCRM';
+        }
+        if (! in_array($status, [self::EVA_NEW, self::EVA_CONFIRMED_SELLER], true)) {
+            return 'Непідтверджений статус EVA: автоматичне створення в KeyCRM призупинено';
+        }
+        $tracking = $eva['tracking_number'] ?? null;
+        if ($tracking !== null && (! is_string($tracking) || trim($tracking) !== '')) {
+            return 'На EVA вже є ТТН: автоматичне створення в KeyCRM призупинено';
+        }
+        return null;
+    }
+
+    public static function sourceStatus(array $eva): int
+    {
+        $status = $eva['status'] ?? null;
+        return is_int($status) || (is_string($status) && preg_match('/^[0-9]{1,2}$/D', $status))
+            ? (int) $status : 0;
+    }
+
+    public static function sourceTracking(array $eva): string
+    {
+        $tracking = $eva['tracking_number'] ?? null;
+        return is_string($tracking) ? trim($tracking) : '';
+    }
+
     public static function decide(array $crm, array $eva, int $now = 0): array
     {
         $current = (int) ($crm['status_id'] ?? $crm['status']['id'] ?? 0);
-        $status = (int) ($eva['status'] ?? 0);
+        $status = self::sourceStatus($eva);
         $crmTtn = trim((string) ($crm['shipping']['tracking_code'] ?? ''));
-        $evaTtn = trim((string) ($eva['tracking_number'] ?? ''));
+        $evaTtn = self::sourceTracking($eva);
         if ((int) ($crm['source_id'] ?? 0) !== self::SOURCE_ID || (string) ($eva['id'] ?? '') === '') {
             return self::review('Невідповідність джерела або ідентифікатора EVA') + ['identity_error' => true];
         }
@@ -63,6 +93,9 @@ final class Maruderm_Eva_Order_Policy
             return self::review('Скасовано в KeyCRM: скасуйте на EVA з причиною вручну');
         }
 
+        if (in_array($status, [self::EVA_NEW, self::EVA_CONFIRMED_SELLER], true) && self::createHold($eva) !== null) {
+            return self::review('Статус EVA не узгоджується з її ТТН: жодних автоматичних змін');
+        }
         if ($status === self::EVA_NEW) {
             if (in_array($current, self::CRM_CONFIRMED, true)) {
                 return ['target' => self::EVA_CONFIRMED_SELLER, 'action' => 'push_eva', 'reason' => 'Підтверджено продавцем у KeyCRM'];
@@ -84,8 +117,8 @@ final class Maruderm_Eva_Order_Policy
         if ($crmTtn !== '' && $evaTtn !== '' && ! hash_equals($crmTtn, $evaTtn)) {
             return self::review('ТТН у KeyCRM і EVA відрізняються');
         }
-        if ($crmTtn === '' && in_array($current, self::CRM_BEFORE_TTN, true)) {
-            return self::review('ТТН є лише на EVA: додайте її в KeyCRM');
+        if ($crmTtn === '' || $evaTtn === '') {
+            return self::review('ТТН відсутня в EVA або KeyCRM: потрібна перевірка');
         }
         return self::matched();
     }
