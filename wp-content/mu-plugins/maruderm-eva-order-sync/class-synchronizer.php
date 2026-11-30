@@ -46,6 +46,7 @@ final class Maruderm_Eva_Order_Synchronizer
             }
             unset($state['error']);
             $state['checked_at'] = gmdate('c');
+            if (self::cleanRun($report)) { $state['last_verified_sync_at'] = $state['checked_at']; }
             $state['last_run'] = $report;
             update_option(self::STATE, $state, false);
         } catch (Throwable $e) {
@@ -92,7 +93,7 @@ final class Maruderm_Eva_Order_Synchronizer
                 $cancelled = in_array(Maruderm_Eva_Order_Policy::sourceStatus($eva), [Maruderm_Eva_Order_Policy::EVA_CANCELED_BUYER, Maruderm_Eva_Order_Policy::EVA_CANCELED_SELLER], true);
                 if (! $cancelled && ($reason = Maruderm_Eva_Order_Policy::createHold($eva)) !== null) {
                     // Do not turn a previously shipped/ambiguous order into a New import on a later status regression.
-                    $state['import_holds'][$evaId] ??= $reason;
+                    self::recordImportHold($state, $evaId, $reason);
                 }
                 $hold = $state['import_holds'][$evaId] ?? null;
                 $existing = $this->crmBySourceUuid($client, $evaId);
@@ -127,7 +128,7 @@ final class Maruderm_Eva_Order_Synchronizer
                             if ((string) ($fresh['id'] ?? '') !== $evaId) { throw new RuntimeException('Невідповідність ідентифікатора EVA'); }
                             $reason = Maruderm_Eva_Order_Policy::createHold($fresh);
                             if ($reason !== null) {
-                                $state['import_holds'][$evaId] ??= $reason;
+                                self::recordImportHold($state, $evaId, $reason);
                                 $row += ['action' => 'review', 'reason' => $reason];
                             } elseif (Maruderm_Eva_Order_Mapper::payload($fresh, $offers) !== $payload) {
                                 throw new RuntimeException('Замовлення змінилося під час перевірки; повторна перевірка наступним запуском');
@@ -149,12 +150,20 @@ final class Maruderm_Eva_Order_Synchronizer
         }
 
         $report['orders'] = array_merge($report['orders'], $this->reconcile($client, $links, $state, $preview));
+        $report['budget_exhausted'] = $this->outOfTime();
         if (! $preview) {
             if ($newest) { $state['eva_cursor'] = max((int) ($state['eva_cursor'] ?? 0), $newest); }
             update_option(self::LINKS, $links, false);
             update_option(self::STATE, $state, false);
         }
         return $report;
+    }
+
+    private static function recordImportHold(array &$state, string $id, string $reason): void
+    {
+        if (isset($state['import_holds'][$id])) { return; }
+        $state['import_holds'][$id] = $reason;
+        $state['import_hold_since'][$id] = time();
     }
 
     /** @return list<string> Unlinked holds, rotated independently of the EVA incremental cursor. */
@@ -190,7 +199,7 @@ final class Maruderm_Eva_Order_Synchronizer
                             $row += ['action' => 'review', 'reason' => $state['import_holds'][$evaId]];
                             break;
                         }
-                        unset($state['import_holds'][$evaId]);
+                        unset($state['import_holds'][$evaId], $state['import_hold_since'][$evaId]);
                     }
                     if ($decision['action'] === 'push_eva' && ! get_option(self::PUSH, false)) {
                         $decision = ['target' => null, 'action' => 'manual', 'reason' => 'Оновіть статус на EVA вручну: ' . $decision['reason']];
@@ -382,12 +391,66 @@ final class Maruderm_Eva_Order_Synchronizer
         return microtime(true) > $this->deadline;
     }
 
+    private static function cleanRun(mixed $report): bool
+    {
+        if (! is_array($report) || ($report['preview'] ?? null) !== false || ! is_array($report['orders'] ?? null)
+            || ! empty($report['budget_exhausted'])) { return false; }
+        foreach ($report['orders'] as $row) {
+            if (! is_array($row) || ! is_string($row['action'] ?? null) || $row['action'] === 'error') { return false; }
+        }
+        return true;
+    }
+
+    /** The local queue and last clean check only. Missing/corrupt evidence remains unknown. */
+    public static function healthSummary(mixed $state, int $now): array
+    {
+        $state = is_array($state) ? $state : [];
+        $last = $state['last_verified_sync_at'] ?? (self::cleanRun($state['last_run'] ?? null) ? ($state['checked_at'] ?? null) : null);
+        $at = is_string($last) && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/D', $last)
+            ? strtotime($last) : false;
+        $verified = $at !== false && $at > 0 && $at <= $now ? $at : null;
+        $holds = array_key_exists('import_holds', $state) ? $state['import_holds'] : ($verified !== null ? [] : null);
+        $retry = array_key_exists('retry', $state) ? $state['retry'] : ($verified !== null ? [] : null);
+        $oldest = null;
+        if (is_array($holds) && $holds !== []) {
+            $dates = $state['import_hold_since'] ?? [];
+            $oldest = $now;
+            foreach ($holds as $id => $_) {
+                $started = is_array($dates) ? ($dates[$id] ?? null) : null;
+                if (! is_int($started) || $started <= 0 || $started > $now) { $oldest = null; break; }
+                $oldest = min($oldest, $started);
+            }
+        }
+        return [
+            'open_holds' => is_array($holds) ? count($holds) : null,
+            'oldest_hold_age_seconds' => $oldest === null ? null : $now - $oldest,
+            'retry_without_hold' => is_array($retry) && is_array($holds) ? count(array_diff_key($retry, $holds)) : null,
+            'last_verified_sync_at' => $verified,
+        ];
+    }
+
     public function notice(): void
     {
         if (! current_user_can('manage_woocommerce')) { return; }
         $state = get_option(self::STATE, []);
-        if (empty($state['review']) && empty($state['error'])) { return; }
-        echo '<div class="notice notice-warning"><p>EVA ↔ KeyCRM: потрібна перевірка синхронізації.</p><ul>';
+        $state = is_array($state) ? $state : [];
+        $warning = ! empty($state['review']) || ! empty($state['error']);
+        $screen = function_exists('get_current_screen') ? get_current_screen() : null;
+        $orders = in_array($screen->id ?? '', ['woocommerce_page_wc-orders', 'edit-shop_order'], true);
+        if (! $warning && (! $orders || ! get_option(self::ENABLED, false))) { return; }
+        $summary = self::healthSummary($state, time());
+        $age = $summary['oldest_hold_age_seconds'];
+        $oldest = $summary['open_holds'] === 0 ? 'немає' : ($age !== null ? intdiv($age, 60) . ' хв' : 'невідомо');
+        $at = $summary['last_verified_sync_at'];
+        $kind = $warning || ! empty($summary['open_holds']) || ! empty($summary['retry_without_hold']) ? 'warning' : 'info';
+        echo '<div class="notice notice-' . $kind . '"><p><strong>EVA ↔ KeyCRM</strong> · ' . esc_html(
+            'Призупинені імпорти: ' . ($summary['open_holds'] ?? 'невідомо')
+            . ' · Найдавніший: ' . $oldest
+            . ' · Повторні спроби без призупинення: ' . ($summary['retry_without_hold'] ?? 'невідомо')
+            . ' · Остання успішна перевірка: ' . ($at !== null ? gmdate('Y-m-d H:i:s', $at) . ' UTC' : 'невідомо')
+        ) . '</p>';
+        if (! $warning) { echo '</div>'; return; }
+        echo '<ul>';
         foreach ($state['review'] ?? [] as $row) {
             $crm = empty($row['crm']) ? '' : ' / KeyCRM #' . $row['crm'];
             echo '<li>' . esc_html('EVA ' . $row['eva'] . $crm . ': ' . $row['reason']) . '</li>';
