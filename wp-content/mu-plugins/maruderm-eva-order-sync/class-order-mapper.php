@@ -57,7 +57,7 @@ final class Maruderm_Eva_Order_Mapper
         $payload = [
             'source_id' => Maruderm_Eva_Order_Policy::SOURCE_ID,
             'source_uuid' => $id,
-            'ordered_at' => gmdate('Y-m-d H:i:s', strtotime((string) ($eva['created'] ?? 'now')) ?: time()),
+            'ordered_at' => gmdate('Y-m-d\TH:i:s\Z', strtotime((string) ($eva['created'] ?? 'now')) ?: time()),
             'buyer' => array_filter([
                 'full_name' => self::fullName($customer),
                 'phone' => (string) ($customer['phone'] ?? ''),

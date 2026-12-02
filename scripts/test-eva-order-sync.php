@@ -106,7 +106,16 @@ check($p['source_id'] === 9 && $p['source_uuid'] === '8-1', 'Source identity');
 check($p['products'] === [['sku' => '8682397030758', 'name' => 'Відновлювальний крем', 'price' => 615.0, 'quantity' => 1]], 'Verified Ukrainian order name and EVA price, not English catalog or EVA title');
 check($p['shipping']['warehouse_ref'] === 'wh-ref' && $p['shipping']['delivery_service_id'] === 1 && $p['shipping']['shipping_receive_point'] === 'Відділення №23', 'Nova Poshta branch');
 check($p['payments'][0]['payment_method_id'] === 6 && $p['payments'][0]['status'] === 'not_paid', 'COD unpaid');
-check($p['ordered_at'] === '2026-10-20 08:00:00' && $p['buyer']['full_name'] === 'Коваль Олена', 'UTC date and name');
+check($p['ordered_at'] === '2026-10-20T08:00:00Z' && $p['buyer']['full_name'] === 'Коваль Олена', 'Explicit UTC order timestamp and name');
+foreach ([
+    ['2026-11-27T15:45:42.477182Z', '2026-11-27T15:45:42Z'],
+    ['2026-11-27T17:45:42+02:00', '2026-11-27T15:45:42Z'],
+    ['2026-07-01T18:45:42+03:00', '2026-07-01T15:45:42Z'],
+] as [$sourceTime, $expectedTime]) {
+    $order = eva('8-1', 1, ['created' => $sourceTime]);
+    check(Maruderm_Eva_Order_Mapper::payload($order, $offers)['ordered_at'] === $expectedTime,
+        'EVA order time preserves the instant with an explicit UTC timezone');
+}
 check(str_starts_with(Maruderm_Eva_Order_Mapper::payload(eva('8-1', 1, ['shipping' => ['method' => 'novaposhta_packstation']]), $offers)['shipping']['shipping_receive_point'], 'Поштомат'), 'Parcel locker');
 $throws = function (array $order, array $o) { try { Maruderm_Eva_Order_Mapper::payload($order, $o); return false; } catch (RuntimeException $e) { return true; } };
 foreach (['', 'Repair Cream'] as $invalidName) {
