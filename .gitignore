@@ -48,6 +48,7 @@ scripts/*
 !scripts/import-russian-product-translations.php
 !scripts/test-rozetka-shipments.php
 !scripts/test-exact-price-coupon.php
+!scripts/test-holiday-sets.php
 !scripts/test-analytics-utm.php
 !scripts/test-analytics-website-report.php
 !scripts/test-analytics-order-report.php
