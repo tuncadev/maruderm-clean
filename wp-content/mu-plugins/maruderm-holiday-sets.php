@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 
 const EXTENSION = 'maruderm-holiday';
 const TAG       = '_maruderm_holiday_set';
+const NET_UNIT  = '_maruderm_holiday_net_minor';
 
 // Gross UAH. Both the product ID and the barcode must match the approved lineup.
 const OFFERS = [
@@ -65,6 +66,9 @@ function allocation( string $slug, array $lines ): array {
     }
 
     $total = array_sum( $weights );
+    if ( $total <= $price * 100 ) {
+        return [];
+    }
     $sum = $allocated = 0;
     $prices = [];
     foreach ( $members as $id => $sku ) {
@@ -84,18 +88,44 @@ function price_sets( \WC_Cart $cart ): void {
             // Never change the product object used by a standalone or overlapping line.
             if ( $prices ) {
                 $product = clone $line['data'];
-                $product->set_price( wc_format_decimal( $prices[ $id ] / 100, 2 ) );
+                // Subtotals must retain the regular price, even during a sitewide sale.
+                $product->set_price( $product->get_regular_price() );
                 $cart->cart_contents[ $key ]['data'] = $product;
+                $cart->cart_contents[ $key ][ NET_UNIT ] = $prices[ $id ];
             } else {
                 // An external cart edit must not leave individual discounted products.
+                unset( $cart->cart_contents[ $key ][ NET_UNIT ] );
                 $cart->cart_contents[ $key ]['data'] = wc_get_product( $id ) ?: $line['data'];
             }
         }
     }
 }
 
-add_action( 'woocommerce_cart_loaded_from_session', __NAMESPACE__ . '\\price_sets' );
+add_action( 'woocommerce_cart_loaded_from_session', static function ( \WC_Cart $cart ): void {
+    // Old carts can still have the net price cached as their subtotal.
+    if ( groups( $cart ) ) {
+        $cart->calculate_totals();
+    }
+} );
 add_action( 'woocommerce_before_calculate_totals', __NAMESPACE__ . '\\price_sets', 100 );
+
+// WooCommerce has already calculated the regular subtotal. Apply the negotiated
+// line total here so WooCommerce calculates its taxes and the payable amount once.
+add_filter( 'woocommerce_get_discounted_price', static function ( $amount, $line ) {
+    return isset( $line[ TAG ], $line[ NET_UNIT ] )
+        ? $line[ NET_UNIT ] * $line['quantity'] / 100
+        : $amount;
+}, 100, 2 );
+
+// The cart's discount counters otherwise include only coupons. The order itself
+// derives these fields from the same subtotal/total differences at checkout.
+add_action( 'woocommerce_after_calculate_totals', static function ( \WC_Cart $cart ): void {
+    if ( ! groups( $cart ) ) {
+        return;
+    }
+    $cart->set_discount_total( round( $cart->get_subtotal() - $cart->get_cart_contents_total(), 2 ) );
+    $cart->set_discount_tax( round( $cart->get_subtotal_tax() - $cart->get_cart_contents_tax(), 2 ) );
+}, 20 );
 
 // Check the actual tax-inclusive amounts WooCommerce will carry into the order.
 function valid_totals( string $slug, array $lines ): bool {
@@ -105,7 +135,10 @@ function valid_totals( string $slug, array $lines ): bool {
     }
     foreach ( $lines as $line ) {
         $gross = (int) round( 100 * ( $line['line_total'] + $line['line_tax'] ) );
-        if ( $gross !== $prices[ $line['product_id'] ] * $line['quantity'] ) {
+        $subtotal = (int) round( 100 * ( $line['line_subtotal'] + $line['line_subtotal_tax'] ) );
+        $regular = (int) round( 100 * (float) $line['data']->get_regular_price() );
+        if ( $gross !== $prices[ $line['product_id'] ] * $line['quantity']
+            || $subtotal !== $regular * $line['quantity'] ) {
             return false;
         }
     }
@@ -199,6 +232,37 @@ add_action( 'woocommerce_checkout_create_order_line_item', static function ( $it
         $item->add_meta_data( TAG, $line[ TAG ], true );
     }
 }, 10, 3 );
+
+// Both KeyCRM create and update use this filter. Move only the set savings
+// from the item discounts to one order discount. Never reprice past orders
+// from the live catalog or conflate duplicate SKUs in different sets.
+function keycrm_discount( array $payload, \WC_Order $order ): array {
+    $savings = 0;
+    foreach ( array_values( $order->get_items() ) as $index => $item ) {
+        if ( ! $item->get_meta( TAG ) ) {
+            continue;
+        }
+        $row = $payload['items'][ $index ] ?? [];
+        $identity = $item->get_product_id() . '_' . $item->get_id();
+        if ( ( $row['externalIds'][0]['value'] ?? '' ) !== $identity ) {
+            // Leave the connector's item discounts intact if its mapping changes.
+            continue;
+        }
+        $before = (int) round( 100 * ( $item->get_subtotal() + $item->get_subtotal_tax() ) );
+        $after = (int) round( 100 * ( $item->get_total() + $item->get_total_tax() ) );
+        if ( $before <= $after ) {
+            continue;
+        }
+        $savings += $before - $after;
+        $payload['items'][ $index ]['discountManualAmount'] = 0;
+    }
+    if ( $savings ) {
+        $payload['discountManualAmount'] = round( ( $payload['discountManualAmount'] ?? 0 ) + $savings / 100, 2 );
+    }
+    return $payload;
+}
+
+add_filter( 'keycrm_process_order', __NAMESPACE__ . '\\keycrm_discount', 20, 2 );
 
 // Keep coupons available for loose products without stacking discounts on a set.
 add_filter( 'woocommerce_coupon_get_items_to_apply', static function ( $items ) {
