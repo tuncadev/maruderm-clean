@@ -70,10 +70,35 @@ final class Maruderm_Eva_Order_Synchronizer
 
         $cursor = max(strtotime($since), (int) ($state['eva_cursor'] ?? 0) - self::OVERLAP);
         $retry = array_keys($state['retry'] ?? []);
-        [$changed, $newest] = $this->changedOrders($client, $cursor);
+        $scan = $this->changedOrders($client, $cursor);
         $holds = $state['import_holds'] ?? [];
+        // Persist enumerated work separately from the committed cursor. A later complete
+        // scan must still handle these IDs even if they no longer appear in its listing.
+        $pending = $state['collection_pending'] ?? [];
+        if (! is_array($pending)) { throw new RuntimeException('Некоректний стан черги EVA'); }
+        foreach (array_keys($pending) as $id) {
+            if ($pending[$id] !== true || (string) $id === '') { throw new RuntimeException('Некоректний стан черги EVA'); }
+        }
+        $pending = array_diff_key($pending + $scan['ids'], $holds);
+        $state['collection_pending'] = $pending;
+        $report['discovery_incomplete'] = ! $scan['complete'];
+        if (! $scan['complete']) {
+            // Offset is diagnostic, not a safe continuation: provider order/snapshot
+            // semantics are not established. Never advance or perform new actions.
+            $state['discovery_progress'] = $scan['progress'];
+            $report['discovery_reason'] = $scan['progress']['reason'];
+            $report['queue_incomplete'] = $pending !== [];
+            $report['budget_exhausted'] = $this->outOfTime();
+            $report['collection_interrupted'] = $scan['interrupted'];
+            if (! $preview) { $this->persistPending($state); }
+            return $report;
+        }
+        unset($state['discovery_progress']);
         $heldQueue = $this->importHoldQueue($holds, $links, (string) ($state['import_hold_after'] ?? ''));
-        $freshQueue = array_filter(array_unique(array_merge($retry, array_keys($changed))), static fn($id) => ! isset($holds[$id]));
+        $freshQueue = array_filter(array_unique(array_merge($retry, array_keys($pending))), static fn($id) => ! isset($holds[$id]));
+        // Before any side-effecting call, persist all unattempted fresh/retry work.
+        $state['collection_pending'] = array_fill_keys($freshQueue, true);
+        if (! $preview) { $this->persistPending($state); }
         // Always admit fresh/retry work first; a historical hold cannot consume more than a small rotating batch.
         $queue = array_merge($freshQueue, $heldQueue);
         $heldRechecks = array_fill_keys($heldQueue, true);
@@ -82,13 +107,17 @@ final class Maruderm_Eva_Order_Synchronizer
             $evaId = (string) $evaId;
             if ($this->outOfTime()) { break; }
             if (isset($heldRechecks[$evaId])) { $state['import_hold_after'] = $evaId; }
-            if (isset($links[$evaId])) { $links[$evaId]['closed'] = false; continue; }
+            if (isset($links[$evaId])) {
+                $links[$evaId]['closed'] = false;
+                unset($state['collection_pending'][$evaId]);
+                continue;
+            }
             $row = ['eva' => $evaId];
             try {
                 $eva = $client->eva('GET', '/orders/' . rawurlencode($evaId))['data'];
                 if ((string) ($eva['id'] ?? '') !== $evaId) { throw new RuntimeException('Невідповідність ідентифікатора EVA'); }
                 if ((strtotime((string) ($eva['created'] ?? '')) ?: 0) < strtotime($since)) {
-                    unset($state['retry'][$evaId]);
+                    unset($state['retry'][$evaId], $state['collection_pending'][$evaId]);
                     continue;
                 }
                 $cancelled = in_array(Maruderm_Eva_Order_Policy::sourceStatus($eva), [Maruderm_Eva_Order_Policy::EVA_CANCELED_BUYER, Maruderm_Eva_Order_Policy::EVA_CANCELED_SELLER], true);
@@ -141,10 +170,13 @@ final class Maruderm_Eva_Order_Synchronizer
                         }
                     }
                 }
-                unset($state['retry'][$evaId]);
+                unset($state['retry'][$evaId], $state['collection_pending'][$evaId]);
             } catch (Throwable $e) {
                 $row = array_merge($row, ['action' => 'error', 'reason' => $e->getMessage()]);
                 $state['retry'][$evaId] = true;
+                // Attempted failures already have durable retry ownership at final save.
+                // Unattempted successors stay in the separately persisted pending queue.
+                unset($state['collection_pending'][$evaId]);
                 if (in_array($e->getCode(), [401, 403, 429], true)) {
                     $report['orders'][] = $row;
                     $collectionInterrupted = true;
@@ -154,15 +186,33 @@ final class Maruderm_Eva_Order_Synchronizer
             $report['orders'][] = $row;
         }
 
-        $report['orders'] = array_merge($report['orders'], $this->reconcile($client, $links, $state, $preview, $collectionInterrupted));
+        if (! $collectionInterrupted && ! $this->outOfTime()) {
+            $report['orders'] = array_merge($report['orders'], $this->reconcile($client, $links, $state, $preview, $collectionInterrupted));
+        }
         $report['budget_exhausted'] = $this->outOfTime();
         $report['collection_interrupted'] = $collectionInterrupted;
+        $report['queue_incomplete'] = $state['collection_pending'] !== [];
         if (! $preview) {
-            if ($newest) { $state['eva_cursor'] = max((int) ($state['eva_cursor'] ?? 0), $newest); }
+            if (! $report['budget_exhausted'] && ! $collectionInterrupted && ! $report['queue_incomplete'] && $scan['newest']) {
+                $state['eva_cursor'] = max((int) ($state['eva_cursor'] ?? 0), $scan['newest']);
+            }
             update_option(self::LINKS, $links, false);
-            update_option(self::STATE, $state, false);
+            if (get_option(self::LINKS, []) !== $links) {
+                // Pending state and old cursor remain available for source_uuid recovery.
+                throw new RuntimeException('Не вдалося зберегти зв’язки EVA');
+            }
+            $this->persistPending($state);
         }
         return $report;
+    }
+
+    /** Persist and verify before work; false from update_option also means unchanged. */
+    private function persistPending(array $state): void
+    {
+        update_option(self::STATE, $state, false);
+        if (get_option(self::STATE, []) !== $state) {
+            throw new RuntimeException('Не вдалося зберегти стан черги EVA');
+        }
     }
 
     private static function recordImportHold(array &$state, string $id, string $reason): void
@@ -294,21 +344,84 @@ final class Maruderm_Eva_Order_Synchronizer
         return [$crm, $eva];
     }
 
-    /** @return array{0: array<string, true>, 1: int} EVA IDs changed since the cursor, and the newest update time seen. */
+    /**
+     * Uses the observed data/pagination.count envelope. No provider ordering or
+     * snapshot guarantees are assumed for resuming an incomplete offset scan.
+     */
     private function changedOrders(object $client, int $cursor): array
     {
         $ids = [];
         $newest = 0;
-        for ($offset = 0, $pages = 0; $pages < 10; $pages++, $offset += 100) {
-            $page = $client->eva('GET', '/orders?limit=100&offset=' . $offset . '&updated_from=' . rawurlencode(gmdate('Y-m-d\TH:i:s\Z', $cursor)));
-            $results = is_array($page['data'] ?? null) ? $page['data'] : [];
-            foreach ($results as $order) {
-                $ids[(string) $order['id']] = true;
-                $newest = max($newest, (int) strtotime((string) ($order['updated'] ?? '')));
+        $expected = null;
+        $offset = 0;
+        $result = static function (bool $complete, string $reason = '', bool $interrupted = false) use (&$ids, &$newest, &$expected, &$offset, $cursor): array {
+            return [
+                'ids' => $ids, 'newest' => $newest, 'complete' => $complete, 'interrupted' => $interrupted,
+                'progress' => ['start_cursor' => $cursor, 'next_offset' => $offset,
+                    'expected_count' => $expected, 'seen_count' => count($ids), 'reason' => $reason],
+            ];
+        };
+        for ($pages = 0; $pages < 10; $pages++) {
+            if ($this->outOfTime()) { return $result(false, 'budget_exhausted'); }
+            try {
+                $page = $client->eva('GET', '/orders?limit=100&offset=' . $offset . '&updated_from=' . rawurlencode(gmdate('Y-m-d\TH:i:s\Z', $cursor)));
+            } catch (Throwable $e) {
+                // Preserve the existing first-request failure handling. Once a page is
+                // accepted, return partial evidence so its IDs can be durably retained.
+                if ($offset === 0) { throw $e; }
+                return $result(false, 'provider_interrupted', true);
             }
-            if (count($results) < 100 || $offset + 100 >= (int) ($page['pagination']['count'] ?? 0)) { break; }
+            // Trust only the collecting process's clock at response receipt. Provider
+            // clock skew tolerance is not documented, so none is silently inferred.
+            $collectedAt = microtime(true);
+            $rows = $page['data'] ?? null;
+            $rawCount = $page['pagination']['count'] ?? null;
+            $count = is_int($rawCount) || is_string($rawCount)
+                ? filter_var($rawCount, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]) : false;
+            if (! is_array($rows) || ! array_is_list($rows) || $count === false
+                || count($rows) > 100 || ($expected !== null && $expected !== $count)
+                || $offset + count($rows) > $count) {
+                return $result(false, 'invalid_pagination');
+            }
+            $expected = $count;
+            $pageIds = [];
+            $pageNewest = $newest;
+            foreach ($rows as $order) {
+                $id = is_array($order) && is_string($order['id'] ?? null) ? $order['id'] : '';
+                $instant = is_array($order) ? ($order['updated'] ?? null) : null;
+                [$updated, $reason] = self::discoveryUpdateInstant($instant, $cursor, $collectedAt);
+                if ($updated === null) { return $result(false, $reason); }
+                if ($id === '' || isset($ids[$id]) || isset($pageIds[$id])) {
+                    return $result(false, 'invalid_or_duplicate_row');
+                }
+                $pageIds[$id] = true;
+                $pageNewest = max($pageNewest, $updated);
+            }
+            $ids += $pageIds;
+            $newest = $pageNewest;
+            $offset += count($rows);
+            if ($offset === $expected) { return $result(true); }
+            if (count($rows) < 100) { return $result(false, 'premature_end'); }
         }
-        return [$ids, $newest];
+        return $result(false, 'page_limit');
+    }
+
+    /** @return array{0: ?int, 1: string} Absolute source instant or sanitized failure reason. */
+    private static function discoveryUpdateInstant(mixed $instant, int $cursor, float $collectedAt): array
+    {
+        if (! is_string($instant) || ! preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/D', $instant)) {
+            return [null, 'invalid_or_duplicate_row'];
+        }
+        $parsed = date_parse($instant);
+        $updated = strtotime($instant);
+        if ($parsed['error_count'] !== 0 || $parsed['warning_count'] !== 0 || $updated === false || $updated <= 0) {
+            return [null, 'invalid_or_duplicate_row'];
+        }
+        // Keep fractional seconds for bound checks even though the stored cursor uses seconds.
+        $sourceInstant = $updated + (float) $parsed['fraction'];
+        if ($sourceInstant < $cursor) { return [null, 'updated_before_cursor']; }
+        if ($sourceInstant > $collectedAt) { return [null, 'future_updated_at']; }
+        return [$updated, ''];
     }
 
     private function crmBySourceUuid(object $client, string $evaId): ?array
@@ -410,7 +523,7 @@ final class Maruderm_Eva_Order_Synchronizer
     {
         if (! is_array($report) || ($report['preview'] ?? null) !== false || ! is_array($report['orders'] ?? null)
             || ! array_is_list($report['orders'])) { return false; }
-        foreach (['budget_exhausted', 'collection_interrupted'] as $flag) {
+        foreach (['budget_exhausted', 'collection_interrupted', 'discovery_incomplete', 'queue_incomplete'] as $flag) {
             if (array_key_exists($flag, $report) && $report[$flag] !== false) { return false; }
         }
         foreach ($report['orders'] as $row) {
@@ -467,7 +580,9 @@ final class Maruderm_Eva_Order_Synchronizer
         if (! current_user_can('manage_woocommerce')) { return; }
         $state = get_option(self::STATE, []);
         $state = is_array($state) ? $state : [];
-        $warning = ! empty($state['review']) || ! empty($state['error']);
+        $discoveryIncomplete = isset($state['discovery_progress']);
+        $pending = is_array($state['collection_pending'] ?? null) ? count($state['collection_pending']) : null;
+        $warning = ! empty($state['review']) || ! empty($state['error']) || $discoveryIncomplete;
         $screen = function_exists('get_current_screen') ? get_current_screen() : null;
         $orders = in_array($screen->id ?? '', ['woocommerce_page_wc-orders', 'edit-shop_order'], true);
         if (! $warning && (! $orders || ! get_option(self::ENABLED, false))) { return; }
@@ -480,6 +595,8 @@ final class Maruderm_Eva_Order_Synchronizer
             'Призупинені імпорти: ' . ($summary['open_holds'] ?? 'невідомо')
             . ' · Найдавніший: ' . $oldest
             . ' · Повторні спроби без призупинення: ' . ($summary['retry_without_hold'] ?? 'невідомо')
+            . ' · Необроблені виявлені замовлення: ' . ($pending ?? 'невідомо')
+            . ($discoveryIncomplete ? ' · Неповний пошук EVA: автоматичну обробку призупинено' : '')
             . ' · Остання успішна перевірка: ' . ($at !== null ? gmdate('Y-m-d H:i:s', $at) . ' UTC' : 'невідомо')
         ) . '</p>';
         if (! $warning) { echo '</div>'; return; }
