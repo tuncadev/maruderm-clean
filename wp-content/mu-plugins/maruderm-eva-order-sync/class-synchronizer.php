@@ -40,7 +40,7 @@ final class Maruderm_Eva_Order_Synchronizer
         if (! $this->acquireLease()) { return; }
         try {
             $report = $this->syncLocked(new Maruderm_Eva_Order_Client(), false);
-            $state = get_option(self::STATE, []);
+            $state = $this->readStateOption(self::STATE);
             foreach ($report['orders'] as $row) {
                 if (in_array($row['action'], ['review', 'error'], true)) {
                     $state['review'][$row['eva']] = $row;
@@ -54,7 +54,7 @@ final class Maruderm_Eva_Order_Synchronizer
         } catch (Throwable $e) {
             // A former owner must not overwrite the successor's state.
             if ($this->ownsLease()) {
-                $state = get_option(self::STATE, []);
+                $state = $this->readStateOption(self::STATE);
                 $state['error'] = $e->getMessage();
                 $this->persistPending($state);
             }
@@ -78,8 +78,8 @@ final class Maruderm_Eva_Order_Synchronizer
         $since = (string) get_option(self::SINCE, '');
         if (strtotime($since) === false || $since === '') { throw new RuntimeException('Не задано дату початку імпорту EVA'); }
         if (! $preview) { $this->assertLease(); }
-        $state = get_option(self::STATE, []);
-        $links = get_option(self::LINKS, []);
+        $state = $this->readStateOption(self::STATE);
+        $links = $this->readStateOption(self::LINKS);
         $report = ['preview' => $preview, 'orders' => []];
         $collectionInterrupted = false;
 
@@ -279,22 +279,88 @@ final class Maruderm_Eva_Order_Synchronizer
 
     private function persistLinks(array $links): void
     {
+        $this->persistFencedOption(self::LINKS, $links);
+    }
+
+    private function persistPending(array $state): void
+    {
+        $this->persistFencedOption(self::STATE, $state);
+    }
+
+    /** Read the durable row independently of WordPress's persistent object cache. */
+    private function readStateOption(string $name): array
+    {
+        global $wpdb;
+        if (! in_array($name, [self::STATE, self::LINKS], true)) {
+            throw new LogicException('Unsupported EVA state option');
+        }
+        $raw = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name));
+        if (! empty($wpdb->last_error)) { throw new RuntimeException('EVA: не вдалося прочитати стан'); }
+        if ($raw === null) { return []; }
+        if (! is_string($raw)) { throw new RuntimeException('EVA: некоректний стан'); }
+        $value = @unserialize($raw, ['allowed_classes' => false]);
+        if (! is_array($value) || ! hash_equals(maybe_serialize($value), $raw)) {
+            throw new RuntimeException('EVA: некоректний стан');
+        }
+        return $value;
+    }
+
+    /**
+     * A single InnoDB statement fences the write against the exact lease row.
+     * A PHP precheck alone is not enough: a paused process could otherwise
+     * overwrite a successor's intent before its postcheck notices lease loss.
+     * FOR UPDATE is intended to lock the lease row through statement completion.
+     * This SQL/isolation contract requires real-engine staging validation.
+     */
+    private function persistFencedOption(string $name, array $state): void
+    {
+        global $wpdb;
+        if (! in_array($name, [self::STATE, self::LINKS], true)) {
+            throw new LogicException('Unsupported EVA state option');
+        }
         $this->assertLease();
-        update_option(self::LINKS, $links, false);
+        $this->assertFencedStore();
+        $serialized = maybe_serialize($state);
+        $sql = "INSERT INTO {$wpdb->options} (option_name, option_value, autoload)
+                SELECT %s, %s, 'off' FROM {$wpdb->options} AS eva_lease
+                WHERE eva_lease.option_name = %s
+                  AND BINARY eva_lease.option_value = BINARY %s
+                  AND UNIX_TIMESTAMP() < %d
+                FOR UPDATE
+                ON DUPLICATE KEY UPDATE option_value = VALUES(option_value), autoload = 'off'";
+        $result = $wpdb->query($wpdb->prepare($sql, $name, $serialized, self::LOCK, maybe_serialize($this->lease), $this->lease['expires']));
+        // No ordinary update_option fallback, even on SQL or lease failure.
+        if ($result === false) { throw new RuntimeException('EVA: не вдалося зберегти захищений стан'); }
+        wp_cache_delete($name, 'options');
+        // Existing installs may have autoloaded these rows, or cached their absence.
+        wp_cache_delete('alloptions', 'options');
+        wp_cache_delete('notoptions', 'options');
         $this->assertLease();
-        if (get_option(self::LINKS, []) !== $links) {
-            throw new RuntimeException('Не вдалося зберегти зв’язки EVA');
+        if ($this->readStateOption($name) !== $state) {
+            throw new RuntimeException('EVA: не вдалося підтвердити захищений стан');
         }
     }
 
-    /** Persist and verify before work; false from update_option also means unchanged. */
-    private function persistPending(array $state): void
+    /** Fail closed on unsupported storage: deployment must validate the actual DB contract. */
+    private function assertFencedStore(): void
     {
-        $this->assertLease();
-        update_option(self::STATE, $state, false);
-        $this->assertLease();
-        if (get_option(self::STATE, []) !== $state) {
-            throw new RuntimeException('Не вдалося зберегти стан черги EVA');
+        global $wpdb;
+        $engine = $wpdb->get_var($wpdb->prepare(
+            "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s", $wpdb->options));
+        $autocommit = $wpdb->get_var("SELECT @@session.autocommit");
+        // Autocommit alone does not rule out an explicit outer transaction.
+        // Unknown capability is a release blocker, not permission to POST
+        // after reading back an uncommitted intent on the same connection.
+        $prior = $wpdb->suppress_errors(true);
+        try { $inTransaction = $wpdb->get_var("SELECT @@session.in_transaction"); }
+        finally { $wpdb->suppress_errors($prior); }
+        $unique = $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM (SELECT INDEX_NAME FROM information_schema.STATISTICS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND NON_UNIQUE = 0
+             GROUP BY INDEX_NAME HAVING COUNT(*) = 1 AND MAX(COLUMN_NAME = 'option_name') = 1 AND MAX(SUB_PART IS NOT NULL) = 0) AS eva_unique",
+            $wpdb->options));
+        if ($engine !== 'InnoDB' || (string) $autocommit !== '1' || (string) $inTransaction !== '0' || (int) $unique < 1) {
+            throw new RuntimeException('EVA: непідтримувана конфігурація сховища');
         }
     }
 
@@ -693,6 +759,7 @@ final class Maruderm_Eva_Order_Synchronizer
     {
         if ($this->lease !== null) { return false; }
         global $wpdb;
+        $this->assertFencedStore();
         $lock = ['owner' => wp_generate_uuid4(), 'expires' => time() + 240];
         $raw = $this->leaseValue();
         if ($raw !== null) {
@@ -725,14 +792,17 @@ final class Maruderm_Eva_Order_Synchronizer
     {
         global $wpdb;
         $value = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::LOCK));
-        return is_string($value) ? $value : null;
+        return empty($wpdb->last_error) && is_string($value) ? $value : null;
     }
 
-    private function ownsLease(): bool
+    private function ownsLease(int $reserve = 0): bool
     {
-        if ($this->lease === null || $this->lease['expires'] <= time()) { return false; }
-        $value = $this->leaseValue();
-        return $value !== null && hash_equals(maybe_serialize($this->lease), $value);
+        global $wpdb;
+        if ($this->lease === null || $this->lease['expires'] <= time() + $reserve) { return false; }
+        $value = $wpdb->get_var($wpdb->prepare(
+            "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s AND UNIX_TIMESTAMP() < %d",
+            self::LOCK, $this->lease['expires'] - $reserve));
+        return empty($wpdb->last_error) && is_string($value) && hash_equals(maybe_serialize($this->lease), $value);
     }
 
     private function assertLease(): void
@@ -743,7 +813,9 @@ final class Maruderm_Eva_Order_Synchronizer
     /** Check both before durable intent and at the last transport dispatch point. */
     private function assertDispatch(): void
     {
-        $this->assertLease();
+        if (! $this->ownsLease(self::WRITE_WINDOW)) { throw new RuntimeException('EVA: право синхронізації втрачено або спливає'); }
+        $this->assertFencedStore();
+        if (! $this->ownsLease(self::WRITE_WINDOW)) { throw new RuntimeException('EVA: право синхронізації втрачено або спливає'); }
         if (microtime(true) + self::WRITE_WINDOW >= $this->deadline
             || hrtime(true) / 1e9 + self::WRITE_WINDOW >= $this->monotonicDeadline
             || time() + self::WRITE_WINDOW >= $this->lease['expires']) {
@@ -870,7 +942,10 @@ final class Maruderm_Eva_Order_Synchronizer
     private function unlock(array $lock): void
     {
         global $wpdb;
-        if ($wpdb->delete($wpdb->options, ['option_name' => self::LOCK, 'option_value' => maybe_serialize($lock)], ['%s', '%s'])) {
+        $removed = $wpdb->query($wpdb->prepare(
+            "DELETE FROM {$wpdb->options} WHERE option_name = %s AND BINARY option_value = BINARY %s",
+            self::LOCK, maybe_serialize($lock)));
+        if ($removed === 1) {
             wp_cache_delete(self::LOCK, 'options');
         }
     }

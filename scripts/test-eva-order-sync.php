@@ -13,7 +13,7 @@ function check(bool $ok, string $name): void {
     global $checks; ++$checks;
     if (! $ok) { throw new RuntimeException($name); }
 }
-function get_option($name, $default = false) { return $GLOBALS['options'][$name] ?? $default; }
+function get_option($name, $default = false) { return $GLOBALS['fixture_stale_option_cache'][$name] ?? $GLOBALS['options'][$name] ?? $default; }
 class WC_Product {
     public function __construct(private int $id) {}
     public function get_sku($context = '') { return '8682397030758'; }
@@ -24,11 +24,11 @@ function get_posts($args) { return $GLOBALS['wc_ids'] ?? [100, 101]; }
 function wc_get_product($id) { return new WC_Product($id); }
 function pll_get_post_language($id, $field = '') { return $id === 101 ? 'ru' : 'uk'; }
 function get_post_status($id) { return $GLOBALS['wc_parent_status'] ?? 'publish'; }
-function update_option($name, $value, $autoload = null) { if ((! empty($GLOBALS['fixture_fail_state_write']) && $name === Maruderm_Eva_Order_Synchronizer::STATE) || (! empty($GLOBALS['fixture_fail_links_write']) && $name === Maruderm_Eva_Order_Synchronizer::LINKS) || (! empty($GLOBALS['fixture_fail_review_write']) && $name === Maruderm_Eva_Order_Synchronizer::STATE && ! empty($value['creation_reviews']))) { return false; } $GLOBALS['options'][$name] = $value; if (isset($GLOBALS['fixture_after_option_write'])) { ($GLOBALS['fixture_after_option_write'])($name,$value); } return true; }
+function update_option($name, $value, $autoload = null) { if (in_array($name,[Maruderm_Eva_Order_Synchronizer::STATE,Maruderm_Eva_Order_Synchronizer::LINKS],true)) {throw new LogicException('Unfenced state write forbidden');} if ((! empty($GLOBALS['fixture_fail_state_write']) && $name === Maruderm_Eva_Order_Synchronizer::STATE) || (! empty($GLOBALS['fixture_fail_links_write']) && $name === Maruderm_Eva_Order_Synchronizer::LINKS) || (! empty($GLOBALS['fixture_fail_review_write']) && $name === Maruderm_Eva_Order_Synchronizer::STATE && ! empty($value['creation_reviews']))) { return false; } $GLOBALS['options'][$name] = $value; if (isset($GLOBALS['fixture_after_option_write'])) { ($GLOBALS['fixture_after_option_write'])($name,$value); } return true; }
 function add_option($name, $value, $d = '', $a = null) { if (isset($GLOBALS['options'][$name])) { return false; } $GLOBALS['options'][$name] = $value; return true; }
 function wp_generate_uuid4() { static $serial = 0; return 'lock-' . ++$serial; }
 function maybe_serialize($v) { return serialize($v); }
-function wp_cache_delete($k, $g) { return true; }
+function wp_cache_delete($k, $g) { $GLOBALS['fixture_cache_deletions'][]=[$k,$g]; return true; }
 function wc_get_logger() { return new class { public function __call($m, $a) { $GLOBALS['logs'][] = [$m, $a[0]]; } }; }
 function current_user_can($c) { return $GLOBALS['can_manage_woocommerce'] ?? true; }
 function get_current_screen() { return isset($GLOBALS['test_screen_id']) ? (object) ['id' => $GLOBALS['test_screen_id']] : null; }
@@ -42,19 +42,50 @@ function wp_remote_post($url, $args) {
     check($body['calledMethod'] === 'getStatusDocuments', 'Carrier access is read-only');
     return ['success' => true, 'data' => [$GLOBALS['np_document']]];
 }
-$GLOBALS['wpdb'] = new class { public $options = 'wp_options';
+$GLOBALS['wpdb'] = new class { public $options = 'wp_options'; public $last_error='';
     public function prepare($sql,...$args) { return [$sql,$args]; }
     public function query($params) {
-        [$sql,[$name,$value]]=$params;
-        if (!str_contains($sql,'INSERT IGNORE') || str_contains($sql,'ON DUPLICATE KEY UPDATE')) { throw new LogicException('Lease acquisition must be insert-only'); }
-        if (isset($GLOBALS['fixture_before_lock_insert'])) { ($GLOBALS['fixture_before_lock_insert'])(); }
-        if (isset($GLOBALS['options'][$name])) { return 0; }
-        $GLOBALS['options'][$name] = unserialize($value);
+        [$sql,$args]=$params;
+        [$name,$value]=$args;
+        if (str_starts_with($sql,'DELETE FROM')) {
+            if(!str_contains($sql,'BINARY option_value = BINARY %s')) {throw new LogicException('Lease release must be byte-exact');}
+            return $this->delete('', ['option_name'=>$name,'option_value'=>$value]);
+        }
+        if (str_contains($sql,'INSERT IGNORE') && !str_contains($sql,'ON DUPLICATE KEY UPDATE')) {
+            if (isset($GLOBALS['fixture_before_lock_insert'])) { ($GLOBALS['fixture_before_lock_insert'])(); }
+            if (isset($GLOBALS['options'][$name])) { return 0; }
+            $GLOBALS['options'][$name] = unserialize($value);
+            return 1;
+        }
+        if (!str_contains($sql,'FOR UPDATE') || !str_contains($sql,'BINARY eva_lease.option_value = BINARY %s')
+            || !str_contains($sql,'UNIX_TIMESTAMP() < %d') || !str_contains($sql,'ON DUPLICATE KEY UPDATE')) {
+            throw new LogicException('State upsert must be lease-fenced');
+        }
+        [$name,$value,$lockName,$lockValue,$expires]=$args;
+        if (isset($GLOBALS['fixture_before_fenced_write'])) { ($GLOBALS['fixture_before_fenced_write'])($name,$value); }
+        $actual=$GLOBALS['options'][$lockName]??null;
+        if ($actual===null || serialize($actual)!==$lockValue || ($GLOBALS['fixture_db_time']??time()) >= $expires) {return 0;}
+        $state=unserialize($value);
+        if ((! empty($GLOBALS['fixture_fail_state_write']) && $name === Maruderm_Eva_Order_Synchronizer::STATE)
+            || (! empty($GLOBALS['fixture_fail_links_write']) && $name === Maruderm_Eva_Order_Synchronizer::LINKS)
+            || (! empty($GLOBALS['fixture_fail_review_write']) && $name === Maruderm_Eva_Order_Synchronizer::STATE && ! empty($state['creation_reviews']))) {return false;}
+        $GLOBALS['options'][$name]=$state;
+        if (isset($GLOBALS['fixture_after_option_write'])) { ($GLOBALS['fixture_after_option_write'])($name,$state); }
         return 1;
     }
+    public function suppress_errors($s) {return false;}
     public function get_var($params) {
-        [,[$name]]=$params;
-        if (!empty($GLOBALS['fixture_lock_db_missing'])) { return null; }
+        if (is_string($params)) {
+            if ($params==='SELECT @@session.autocommit') return $GLOBALS['fixture_autocommit']??'1';
+            if ($params==='SELECT @@session.in_transaction') return array_key_exists('fixture_in_transaction',$GLOBALS)?$GLOBALS['fixture_in_transaction']:'0';
+            throw new LogicException('Unexpected query');
+        }
+        [$sql,$args]=$params;
+        [$name]=$args;
+        if (str_contains($sql,'information_schema.TABLES')) {return $GLOBALS['fixture_engine']??'InnoDB';}
+        if (str_contains($sql,'information_schema.STATISTICS')) {return $GLOBALS['fixture_unique']??'1';}
+        if (!empty($GLOBALS['fixture_lock_db_missing']) && $name==='maruderm_eva_order_sync_lock') { return null; }
+        if (str_contains($sql,'UNIX_TIMESTAMP() < %d') && ($GLOBALS['fixture_db_time']??time()) >= $args[1]) {return null;}
         $value = $GLOBALS['options'][$name] ?? null;
         return $value === null ? null : serialize($value);
     }
@@ -1185,5 +1216,84 @@ try{$request->invoke($transport,'POST','https://example.invalid','',[],function(
 catch(RuntimeException $e){check($GLOBALS['fixture_transport']===[] && $e->getMessage()==='synthetic final dispatch veto','Actual client final callback prevents synthetic HTTP dispatch');}
 $result=$request->invoke($transport,'POST','https://example.invalid','',[],function(){});
 check($GLOBALS['fixture_transport']===['POST'] && $result===['synthetic'=>true],'Actual client passes exactly one request when final callback accepts');
+
+
+// Model the independent review's exact interleaving: former owner pauses after
+// PHP precheck, successor takes the lease and persists newer state, former SQL
+// statement resumes. InnoDB behavior of this statement still needs real DB QA.
+foreach (['state','links'] as $lane) {
+    [$f,$s]=fresh();
+    $id='8-fixture-fenced-'.$lane;$f->eva[$id]=eva($id);
+    $target=$lane==='state'?$stateKey:Maruderm_Eva_Order_Synchronizer::LINKS;
+    $successorState=['successor_intent'=>['expected'=>'original durable evidence']];
+    $successorLinks=['8-fixture-successor'=>['crm'=>995,'closed'=>false]];
+    $GLOBALS['fixture_before_fenced_write']=function($name,$value)use($target,$lockKey,$successor,$stateKey,$successorState,$successorLinks){
+        if($name!==$target){return;}
+        // New owner appears after former check but before modeled SQL statement.
+        $GLOBALS['options'][$lockKey]=$successor;
+        $GLOBALS['options'][$stateKey]=$successorState;
+        $GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::LINKS]=$successorLinks;
+    };
+    try{$s->sync($f,false);check(false,'Lost lease at fenced statement must stop');}
+    catch(RuntimeException $e){
+        check(get_option($lockKey)===$successor && get_option($stateKey)===$successorState
+            && get_option(Maruderm_Eva_Order_Synchronizer::LINKS)===$successorLinks,
+            "Former $lane write cannot overwrite successor's durable state or links");
+        check(count($f->writes)===($lane==='state'?0:1),'No follow-on synthetic action after lost lease');
+    }
+    unset($GLOBALS['fixture_before_fenced_write']);
+}
+[$f,$s]=fresh();
+$id='8-fixture-fenced-intent';$f->eva[$id]=eva($id);
+$GLOBALS['fixture_before_fenced_write']=function($name,$value)use($lockKey,$successor,$stateKey,$id){
+    if($name===$stateKey && isset(unserialize($value)['creation_reviews'][$id])){
+        $GLOBALS['options'][$lockKey]=$successor;
+        $GLOBALS['options'][$stateKey]=['creation_reviews'=>['8-fixture-successor'=>['expected'=>'newer intention']]];
+    }
+};
+try{$s->sync($f,false);check(false,'Successor wins before intent persistence');}
+catch(RuntimeException $e){check($f->writes===[] && array_keys(get_option($stateKey)['creation_reviews'])===['8-fixture-successor'],'Durable pre-POST intent cannot clobber successor review; zero POST');}
+unset($GLOBALS['fixture_before_fenced_write']);
+[$f,$s]=fresh();
+$id='8-fixture-authoritative-read';$f->eva[$id]=eva($id);
+$r=$s->sync($f,false);
+$links=get_option(Maruderm_Eva_Order_Synchronizer::LINKS);
+$state=get_option($stateKey);
+$GLOBALS['fixture_stale_option_cache']=[$stateKey=>[],Maruderm_Eva_Order_Synchronizer::LINKS=>[]];
+$GLOBALS['fixture_cache_deletions']=[];
+$r=$s->sync($f,false);
+check(count($f->writes)===1 && $GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::LINKS]===$links,
+    'Stale object-cache state and links cannot hide authoritative existing link or provoke duplicate');
+foreach([$stateKey,Maruderm_Eva_Order_Synchronizer::LINKS,'alloptions','notoptions'] as $key){
+    check(in_array([$key,'options'],$GLOBALS['fixture_cache_deletions'],true),'Only relevant option cache keys invalidated after fenced saves');
+}
+unset($GLOBALS['fixture_stale_option_cache']);
+foreach(['fixture_engine'=>'MyISAM','fixture_autocommit'=>'0','fixture_in_transaction'=>'1','fixture_unique'=>'0'] as $key=>$value){
+    [$f,$s]=fresh();
+    $f->eva['8-fixture-storage-unsupported']=eva('8-fixture-storage-unsupported');
+    $GLOBALS[$key]=$value;
+    try{$s->sync($f,false);check(false,'Unsupported storage must block');}
+    catch(RuntimeException $e){check($f->writes===[] && $f->evaDetailReads===[],'Unsupported storage configuration fails before work');}
+    unset($GLOBALS[$key]);
+}
+[$f,$s]=fresh();
+$GLOBALS['fixture_in_transaction']=null;
+try{$s->sync($f,false);check(false,'Unknown transaction status must block');}
+catch(RuntimeException $e){check($f->writes===[] && $f->evaDetailReads===[],'Unknown transaction status cannot prove durable intent');}
+unset($GLOBALS['fixture_in_transaction']);
+[$f,$s]=fresh();
+$id='8-fixture-db-clock';$f->eva[$id]=eva($id);
+$f->beforeWrite=function()use($lockKey){$GLOBALS['fixture_db_time']=get_option($lockKey)['expires'];};
+try{$s->sync($f,false);check(false,'DB clock expiry must stop');}
+catch(RuntimeException $e){check($f->writes===[] && isset(get_option($stateKey)['creation_reviews'][$id]),'DB clock expiry blocks HTTP dispatch and preserves prior intent');}
+unset($GLOBALS['fixture_db_time']);
+[$f,$s]=fresh();
+$id='8-fixture-fenced-failure';$f->eva[$id]=eva($id);
+$GLOBALS['fixture_fail_review_write']=true;
+try{$s->sync($f,false);check(false,'Fenced intent SQL failure must stop');}
+catch(RuntimeException $e){check($f->writes===[] && empty(get_option($stateKey)['creation_reviews']),'Atomic statement error leaves prior durable queue, no intent or POST');}
+unset($GLOBALS['fixture_fail_review_write']);
+$s->sync($f,false);
+check(count($f->writes)===1,'Safe retry after failed intent SQL creates once');
 
 echo "EVA order sync: {$checks} checks passed\n";
