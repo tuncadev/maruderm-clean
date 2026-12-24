@@ -56,6 +56,13 @@ scripts/*
 !scripts/import-russian-product-categories.php
 !scripts/import-russian-product-attributes.php
 !scripts/generate-russian-product-translations.mjs
+!scripts/eva/
+scripts/eva/*
+!scripts/eva/prototype/
+scripts/eva/prototype/*
+!scripts/eva/prototype/owned-session-store.php
+!scripts/eva/prototype/test-owned-session-store.php
+!scripts/eva/prototype/README.md
 !scripts/kasta/
 !scripts/kasta/**
 scripts/kasta/__pycache__/
