@@ -141,7 +141,15 @@ visible as an aggregate hold and prevents a clean result. Once exact readback is
 link must be durably recorded before clearing the original review. Unresolved source IDs and
 known CRM IDs are excluded from reconciliation, adoption and subsequent status/payment writes;
 manual adoption and UUID-less manual-link reconciliation are also blocked when a create review
-has unknown CRM identity and the manual record cannot be distinguished. Complete discovery can still advance independently
+has unknown CRM identity and the manual record cannot be distinguished. A source-wide manual
+candidate cache is only matching evidence, not current ownership: each adoption rechecks current
+links and known creation-review reservations. A candidate already claimed by another EVA ID
+remains visible as a collision instead of being filtered into permission to create. The competing
+source and any existing link to the conflicting record are held for exact evidence; neither a
+second adoption nor a blind create is permitted. Distinct unclaimed manual matches still adopt. A create attempt invalidates the cached listing because an unresolved UUID-less record
+may have appeared after the previous read. Verify actual provider visibility and completeness
+of the bounded source-wide manual search separately before rollout; this guard does not prove a
+concurrent or not-yet-visible remote record cannot exist. Complete discovery can still advance independently
 because the unresolved ID is durably owned by its separate review queue.
 
 ### Remaining release blockers

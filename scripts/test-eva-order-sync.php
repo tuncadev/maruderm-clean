@@ -842,6 +842,7 @@ final class CreateReadbackFixture
                 'Intent evidence is durably stored before synthetic POST');
             if ($this->postFault === 'lost_before_response') { throw new RuntimeException('Fixture unknown POST outcome'); }
             $r = $this->inner->crm($m,$p,$b);
+            if ($this->postFault === 'missing_uuid_after_create') { $this->inner->crm[$r['id']]['source_uuid'] = null; }
             if ($this->postFault === 'lost_after_create') { throw new RuntimeException('Fixture created then response lost'); }
             if ($this->postFault === 'invalid_id') { return ['id'=>true]; }
             return $r;
@@ -1001,5 +1002,70 @@ $f->inner->evaListOnly=[];
 $r=$s->sync($f,false);
 check(array_column($r['orders'],'action','eva')[$manual]==='review' && $f->inner->writes===[] && $f->attempts===1,
     'Unknown create identity blocks ambiguous UUID-less linked status operations');
+
+
+// A source-wide UUID-less candidate cache is not an ownership map. Distinct
+// source UUIDs with the same content must never both adopt one CRM order.
+[$f,$s]=fresh();
+$f->eva['8-fixture-claim-first']=eva('8-fixture-claim-first');
+$f->eva['8-fixture-claim-second']=eva('8-fixture-claim-second');
+$f->crm[36]=crm(36,2);
+$r=$s->sync($f,false);
+$links=get_option(Maruderm_Eva_Order_Synchronizer::LINKS,[]);$state=get_option($stateKey,[]);
+check(count($links)===1 && $links['8-fixture-claim-first']['crm']===36 && !isset($links['8-fixture-claim-second'])
+    && isset($state['import_holds']['8-fixture-claim-first'],$state['import_holds']['8-fixture-claim-second'])
+    && $f->writes===[],
+    'Repeated UUID-less candidate is quarantined; original link also held, no duplicate adoption/create or status push');
+$s->sync($f,false);
+check(count(get_option(Maruderm_Eva_Order_Synchronizer::LINKS,[]))===1 && $f->writes===[],
+    'Claim collision remains held across restart without blind create');
+[$f,$s,$id]=newCreateFixture();$f->readbackFault='wrong_name';$s->sync($f,false);
+check(get_option($stateKey)['creation_reviews'][$id]['crm_id']===100,'Fixture establishes a known reserved create identity');
+$f->inner->crm[100]['source_uuid']=null;
+$other='8-fixture-reserved-claim';
+$f->inner->eva[$other]=$f->inner->eva[$id];
+$f->inner->eva[$other]['id']=$other;
+$f->inner->evaListOnly=[$other];
+$r=$s->sync($f,false);
+check(!isset(get_option(Maruderm_Eva_Order_Synchronizer::LINKS,[])[$other])
+    && isset(get_option($stateKey)['import_holds'][$other],get_option($stateKey)['creation_reviews'][$id])
+    && $f->attempts===1 && count($f->inner->writes)===1,
+    'Known creation-review reservation is visible as a collision, not filtered into permission to create');
+// A newly created unresolved record was not in the source-wide cache before POST.
+[$f,$s,$id]=newCreateFixture();
+$other='8-fixture-new-reservation';
+$f->inner->eva[$other]=$f->inner->eva[$id];
+$f->inner->eva[$other]['id']=$other;
+$f->postFault='missing_uuid_after_create';
+$r=$s->sync($f,false);
+check($f->attempts===1 && count($f->inner->writes)===1
+    && isset(get_option($stateKey)['creation_reviews'][$id],get_option($stateKey)['import_holds'][$other])
+    && !isset(get_option(Maruderm_Eva_Order_Synchronizer::LINKS,[])[$other]),
+    'POST invalidates prior manual list: newly visible unresolved reserved candidate is held, not duplicated');
+[$f,$s]=fresh();
+$a='8-fixture-distinct-a';$b='8-fixture-distinct-b';
+$f->eva[$a]=eva($a);
+$f->eva[$b]=eva($b,1,['customer'=>['phone'=>'+380501234567'],'recipient'=>['phone'=>'+380501234567']]);
+$f->crm[36]=crm(36,1);
+$f->crm[37]=crm(37,1);
+$f->crm[37]['buyer']['phone']='380501234567';
+$f->crm[37]['shipping']['recipient_phone']='+380501234567';
+$r=$s->sync($f,false);
+$links=get_option(Maruderm_Eva_Order_Synchronizer::LINKS,[]);
+check(($links[$a]['crm']??null)===36 && ($links[$b]['crm']??null)===37
+    && empty(get_option($stateKey)['import_holds']) && $f->writes===[],
+    'Independent unique UUID-less records still adopt without false collision');
+$s->sync($f,false);
+check(get_option(Maruderm_Eva_Order_Synchronizer::LINKS,[])===$links && empty(get_option($stateKey)['import_holds']) && $f->writes===[],
+    'Same source retaining its own link is not a collision');
+[$f,$s]=fresh();
+$a='8-fixture-old-claim';$b='8-fixture-direct-new-claim';
+$f->eva[$a]=eva($a);$f->eva[$b]=eva($b);
+$f->crm[36]=crm(36,2,$b);
+$GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::LINKS]=[$a=>['crm'=>36,'closed'=>false]];
+$r=$s->sync($f,false);
+check(!isset(get_option(Maruderm_Eva_Order_Synchronizer::LINKS,[])[$b])
+    && isset(get_option($stateKey)['import_holds'][$a],get_option($stateKey)['import_holds'][$b]) && $f->writes===[],
+    'Exact UUID lookup conflicting with an existing local claim is quarantined, not double-linked');
 
 echo "EVA order sync: {$checks} checks passed\n";

@@ -109,7 +109,7 @@ final class Maruderm_Eva_Order_Synchronizer
         // Always admit fresh/retry work first; a historical hold cannot consume more than a small rotating batch.
         $queue = array_merge($freshQueue, $heldQueue, $reviewQueue);
         $heldRechecks = array_fill_keys($heldQueue, true);
-        $crmUnlinked = null;
+        $crmManual = null;
         foreach ($queue as $evaId) {
             $evaId = (string) $evaId;
             if ($this->outOfTime()) { break; }
@@ -120,8 +120,9 @@ final class Maruderm_Eva_Order_Synchronizer
                 $row = ['eva' => $evaId];
                 try {
                     $crmId = $this->verifyCreationReview($client, $evaId, $state, $preview);
-                    if (isset($links[$evaId]) && (int) $links[$evaId]['crm'] !== $crmId) {
-                        throw new RuntimeException('Невідповідність зв’язку EVA і KeyCRM');
+                    if ((isset($links[$evaId]) && (int) $links[$evaId]['crm'] !== $crmId)
+                        || $this->crmClaimedByOther($crmId, $evaId, $links, $state['creation_reviews'])) {
+                        throw new RuntimeException($this->recordClaimConflict($state, $evaId, [$crmId], $links));
                     }
                     $links[$evaId] = ['crm' => $crmId, 'closed' => false];
                     // The original intent cannot disappear from a later state save until
@@ -159,24 +160,34 @@ final class Maruderm_Eva_Order_Synchronizer
                 $hold = $state['import_holds'][$evaId] ?? null;
                 $existing = $this->crmBySourceUuid($client, $evaId);
                 if ($existing) {
-                    $links[$evaId] = ['crm' => (int) $existing['id'], 'closed' => false];
-                    $row += ['crm' => (int) $existing['id'], 'action' => 'linked', 'reason' => 'Знайдено за source_uuid'];
+                    $crmId = (int) $existing['id'];
+                    if ($this->crmClaimedByOther($crmId, $evaId, $links, $state['creation_reviews'])) {
+                        $row += ['action' => 'review', 'reason' => $this->recordClaimConflict($state, $evaId, [$crmId], $links)];
+                    } else {
+                        $links[$evaId] = ['crm' => $crmId, 'closed' => false];
+                        $row += ['crm' => $crmId, 'action' => 'linked', 'reason' => 'Знайдено за source_uuid'];
+                    }
                 } elseif ($cancelled) {
                     $row += ['action' => 'skipped', 'reason' => 'Скасовано на EVA до імпорту'];
                 } else {
                     $candidates = [];
                     if ($hold === null || Maruderm_Eva_Order_Policy::sourceTracking($eva) !== '') {
-                        $crmUnlinked ??= $this->unlinkedCrmOrders($client, array_merge(array_values($links),
-                            array_values($this->reviewLinks($state['creation_reviews']))));
-                        $candidates = Maruderm_Eva_Order_Mapper::candidates($eva, $crmUnlinked, $hold !== null);
+                        // Keep claimed/reserved rows visible to the matching algorithm.
+                        // The cached read is not ownership evidence: a prior queue item
+                        // can claim a candidate since the read, and hiding that candidate
+                        // would turn a collision into permission to create another order.
+                        $crmManual ??= $this->manualCrmOrders($client);
+                        $candidates = Maruderm_Eva_Order_Mapper::candidates($eva, $crmManual, $hold !== null);
                     }
-                    if (count($candidates) > 1) {
+                    $conflicts = array_values(array_filter($candidates,
+                        fn($id) => $this->crmClaimedByOther((int) $id, $evaId, $links, $state['creation_reviews'])));
+                    if ($conflicts) {
+                        $row += ['action' => 'review', 'reason' => $this->recordClaimConflict($state, $evaId, $conflicts, $links)];
+                    } elseif (count($candidates) > 1) {
                         throw new RuntimeException('Кілька замовлень KeyCRM схожі на це замовлення EVA');
-                    }
-                    if ($candidates && count($this->reviewLinks($state['creation_reviews'])) !== count($state['creation_reviews'])) {
+                    } elseif ($candidates && count($this->reviewLinks($state['creation_reviews'])) !== count($state['creation_reviews'])) {
                         throw new RuntimeException('Непідтверджене створення KeyCRM: ручне зв’язування призупинено');
-                    }
-                    if ($candidates) {
+                    } elseif ($candidates) {
                         $row += ['crm' => $candidates[0], 'action' => $preview ? 'would_adopt' : 'adopted', 'reason' => 'Замовлення внесено вручну'];
                         // Links persist only outside preview; the in-memory link lets preview show the follow-up decision.
                         $links[$evaId] = ['crm' => $candidates[0], 'closed' => false];
@@ -198,7 +209,13 @@ final class Maruderm_Eva_Order_Synchronizer
                             } elseif (Maruderm_Eva_Order_Mapper::payload($fresh, $offers) !== $payload) {
                                 throw new RuntimeException('Замовлення змінилося під час перевірки; повторна перевірка наступним запуском');
                             } else {
+                                // A POST may add a new UUID-less/uncertain record after the
+                                // cached manual list was fetched, even when its outcome is unknown.
+                                $crmManual = null;
                                 $crmId = $this->create($client, $payload, $state);
+                                if ($this->crmClaimedByOther($crmId, $evaId, $links, $state['creation_reviews'])) {
+                                    throw new RuntimeException($this->recordClaimConflict($state, $evaId, [$crmId], $links));
+                                }
                                 $links[$evaId] = ['crm' => $crmId, 'closed' => false];
                                 $this->persistLinks($links);
                                 unset($state['creation_reviews'][$evaId]);
@@ -515,14 +532,37 @@ final class Maruderm_Eva_Order_Synchronizer
         return $reserved;
     }
 
-    private function unlinkedCrmOrders(object $client, array $links): array
+    /** Ownership is live run state, never inferred from a source-wide cached listing. */
+    private function crmClaimedByOther(int $crmId, string $evaId, array $links, array $reviews): bool
     {
-        $linked = array_flip(array_map(fn($l) => (int) $l['crm'], $links));
+        foreach ([$links, $this->reviewLinks($reviews)] as $claims) {
+            foreach ($claims as $id => $link) {
+                if ((string) $id !== $evaId && (int) ($link['crm'] ?? 0) === $crmId) { return true; }
+            }
+        }
+        return false;
+    }
+
+    /** Hold the competing source and any existing links until exact tracking/identity evidence resolves them. */
+    private function recordClaimConflict(array &$state, string $evaId, array $crmIds, array $links): string
+    {
+        $reason = 'Замовлення KeyCRM вже пов’язано або зарезервовано для іншого замовлення EVA';
+        self::recordImportHold($state, $evaId, $reason);
+        foreach ($links as $id => $link) {
+            if ((string) $id !== $evaId && in_array((int) ($link['crm'] ?? 0), $crmIds, true)) {
+                self::recordImportHold($state, (string) $id, $reason);
+            }
+        }
+        return $reason;
+    }
+
+    private function manualCrmOrders(object $client): array
+    {
         $orders = [];
         for ($page = 1; $page <= 5; $page++) {
             $list = $client->crm('GET', '/order?limit=50&page=' . $page . '&filter[source_id]=' . Maruderm_Eva_Order_Policy::SOURCE_ID . '&include=shipping,products.offer,buyer');
             foreach ($list['data'] ?? [] as $order) {
-                if (! isset($linked[(int) ($order['id'] ?? 0)]) && (int) ($order['status_id'] ?? 0) !== 19) { $orders[] = $order; }
+                if ((int) ($order['status_id'] ?? 0) !== 19) { $orders[] = $order; }
             }
             if ($page >= (int) ($list['last_page'] ?? 1)) { break; }
         }
