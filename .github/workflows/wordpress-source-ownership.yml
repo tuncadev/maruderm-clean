@@ -1,0 +1,15 @@
+name: WordPress source ownership
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+jobs:
+  ownership:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Reject runtime-owned paths and verify guard fixtures
+        run: |
+          bash scripts/check-wp-source-ownership.sh index
+          bash scripts/test-wp-source-ownership.sh
