@@ -63,6 +63,9 @@ scripts/eva/prototype/*
 !scripts/eva/prototype/owned-session-store.php
 !scripts/eva/prototype/test-owned-session-store.php
 !scripts/eva/prototype/README.md
+!scripts/eva/prototype/synthetic-mysqli-session.php
+!scripts/eva/prototype/test-synthetic-mysqli.php
+!scripts/eva/prototype/mysql-proof.md
 !scripts/kasta/
 !scripts/kasta/**
 scripts/kasta/__pycache__/
