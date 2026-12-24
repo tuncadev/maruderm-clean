@@ -70,6 +70,9 @@ scripts/eva/prototype/*
 !scripts/eva/prototype/owned-mysqli-factory.php
 !scripts/eva/prototype/test-owned-mysqli-factory.php
 !scripts/eva/prototype/test-native-mysqli-alias.php
+!scripts/eva/prototype/owned-transaction-writer.php
+!scripts/eva/prototype/test-owned-transaction-writer.php
+!scripts/eva/prototype/mysql-transaction-design.md
 !scripts/eva/prototype/mysql-transport-design.md
 !scripts/kasta/
 !scripts/kasta/**

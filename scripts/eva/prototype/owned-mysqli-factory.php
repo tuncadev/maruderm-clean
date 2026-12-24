@@ -41,6 +41,7 @@ final class NativeOwnedMysqliDialer implements OwnedMysqliDialer
 {
     public function open(MysqliOwnedConfig $config,#[\SensitiveParameter] MysqliOwnedCredentials $credentials,bool $write):OwnedMysqliConnection
     {
+        if($write)throw new \RuntimeException('Native EVA writes disabled pending transaction-port proof');
         return NativeOwnedMysqliSession::open($config,$credentials,$write);
     }
 }
@@ -75,6 +76,7 @@ final class NativeOwnedMysqliSession implements OwnedMysqliConnection
     public function __serialize():array{throw new \LogicException('Owned DB session cannot be serialized');}
     public static function open(MysqliOwnedConfig $config,#[\SensitiveParameter] MysqliOwnedCredentials $credentials,bool $write):OwnedMysqliConnection
     {
+        if($write)throw new \RuntimeException('Native EVA writes disabled pending transaction-port proof');
         $db=null;
         try{
             if(PHP_VERSION_ID<80400||!extension_loaded('mysqli')||!str_starts_with(mysqli_get_client_info(),'mysqlnd'))throw new \RuntimeException('Unsupported native client');
@@ -139,18 +141,7 @@ final class NativeOwnedMysqliSession implements OwnedMysqliConnection
     {
         ExactOptionSql::assertName($name,$this->scalarRaw(ExactOptionSql::probe($this->table()),'s',$name));
     }
-    private function change(array $names,string $sql,string $types,mixed ...$values):int
-    {
-        if(!$this->write)throw new \LogicException('Reader writes refused');
-        return $this->guarded(function()use($names,$sql,$types,$values):int{
-            foreach($names as $name)$this->assertExactName($name);
-            $stmt=@$this->db->prepare($sql);if(!$stmt)throw new \RuntimeException('DB prepare failed');
-            try{if(!@$stmt->bind_param($types,...$values)||!@$stmt->execute())throw new \RuntimeException('DB write failed');$affected=$stmt->affected_rows;}
-            finally{@$stmt->close();}
-            foreach($names as $name)$this->assertExactName($name);
-            return $affected;
-        });
-    }
+
     private function table():string{return '`'.$this->config->optionsTable.'`';}
     public function dbNow():int{return $this->guarded(fn()=>(int)$this->scalarRaw('SELECT UNIX_TIMESTAMP()'));}
     public function read(string $name):?string
@@ -163,15 +154,8 @@ final class NativeOwnedMysqliSession implements OwnedMysqliConnection
             return $value;
         });
     }
-    public function insertLease(string $value):bool
-    {return $this->change([OwnedSessionStore::LOCK],ExactOptionSql::insert($this->table()),'ss',OwnedSessionStore::LOCK,$value)===1;}
-    public function expireLease(string $value,int $expiry):int
-    {return $this->change([OwnedSessionStore::LOCK],ExactOptionSql::expire($this->table()),'sssi',OwnedSessionStore::LOCK,OwnedSessionStore::LOCK,$value,$expiry);}
-    public function releaseLease(string $value):int
-    {return $this->change([OwnedSessionStore::LOCK],ExactOptionSql::release($this->table()),'sss',OwnedSessionStore::LOCK,OwnedSessionStore::LOCK,$value);}
-    public function persist(string $name,string $value,string $lease,int $expiry):int
-    {
-        if(!in_array($name,[OwnedSessionStore::STATE,OwnedSessionStore::LINKS],true))throw new \InvalidArgumentException('Unsupported option identity');
-        return $this->change([OwnedSessionStore::LOCK,$name],ExactOptionSql::persist($this->table()),'sssssi',$name,$value,OwnedSessionStore::LOCK,OwnedSessionStore::LOCK,$lease,$expiry);
-    }
+    public function insertLease(string $value):bool {throw new \RuntimeException('Native EVA writes disabled pending transaction-port proof');}
+    public function expireLease(string $value,int $expiry):int {throw new \RuntimeException('Native EVA writes disabled pending transaction-port proof');}
+    public function releaseLease(string $value):int {throw new \RuntimeException('Native EVA writes disabled pending transaction-port proof');}
+    public function persist(string $name,string $value,string $lease,int $expiry):int {throw new \RuntimeException('Native EVA writes disabled pending transaction-port proof');}
 }
