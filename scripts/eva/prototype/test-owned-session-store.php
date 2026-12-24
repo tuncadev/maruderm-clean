@@ -14,6 +14,7 @@ final class SyntheticDatabase
     public int $clock = 1000;
     public array $rows = [];
     public ?Closure $beforeWrite = null;
+    public ?Closure $afterInsert = null;
     public bool $hideCommit = false;
     public int $writerCalls = 0;
 }
@@ -49,6 +50,7 @@ final class WriterFixture extends ReaderFixture implements LeaseWriter
         $this->db->writerCalls++;
         if (isset($this->db->rows[Store::LOCK])) { return false; }
         $this->db->rows[Store::LOCK] = $value;
+        if ($this->db->afterInsert) { ($this->db->afterInsert)(); }
         return true;
     }
     public function expireLease(string $value, int $expiry): int
@@ -111,6 +113,15 @@ blocked(fn() => new Store($w,$r), 'server mismatch');
 [$db,$w,$r] = fixture(); $r->schema = 'other';
 blocked(fn() => new Store($w,$r), 'schema mismatch');
 [$db,$w,$r] = fixture(); blocked(fn() => new Store($w,$w), 'same object refused');
+foreach (['writer','reader'] as $role) {
+    [$db,$w,$r] = fixture(); $target=$role==='writer'?$w:$r; $target->failInspect=true;
+    try { new Store($w,$r); check(false,"$role constructor inspection failure"); }
+    catch (RuntimeException $e) {
+        check($e->getMessage()==='EVA owned-session configuration refused' && $e->getPrevious()===null,
+            "$role constructor inspection failure masks raw detail and throwable");
+    }
+}
+
 
 $a = new Lease('A',1100); $b = new Lease('B',1200);
 [$db,$w,$r,$s]=fixture();check(!$s->acquire(new Lease('expired',1000)),'expired acquisition refused');
@@ -162,6 +173,22 @@ blocked(fn() => $s->persist(Store::STATE,'ambiguous',$a),'writer identity change
 $before=$db->writerCalls;blocked(fn() => $s->persist(Store::STATE,'retry',$a),'uncertain reconnect no retry');check($db->writerCalls===$before,'no post-loss write');
 [$db,$w,$r,$s]=fixture();$r->session='new-reader';
 blocked(fn() => $s->acquire($a),'reader identity changed before action');check($db->writerCalls===0,'no write after reader change');
+foreach (['absent','wrong','expired','unreadable'] as $case) {
+    [$db,$w,$r,$s]=fixture();
+    $db->afterInsert=function()use($db,$r,$a,$b,$case):void {
+        if ($case==='absent') { unset($db->rows[Store::LOCK]); }
+        elseif ($case==='wrong') { $db->rows[Store::LOCK]=$b->bytes(); }
+        elseif ($case==='expired') { $db->clock=$a->expires; }
+        else { $r->failRead=true; }
+    };
+    blocked(fn() => $s->acquire($a),"claimed insert with $case readback poisons run");
+    check($db->writerCalls===1,"$case initial write attempted exactly once");
+    $before=$db->writerCalls;
+    blocked(fn() => $s->acquire($b),"$case cannot acquire again");
+    blocked(fn() => $s->persist(Store::STATE,'unsafe',$a),"$case cannot persist");
+    blocked(fn() => $s->release($a),"$case cannot release uncertain identity");
+    check($db->writerCalls===$before,"$case zero subsequent writer calls");
+}
 [$db,$w,$r,$s]=fixture();$r->failRead=true;
 blocked(fn() => $s->acquire($a),'committed acquire readback unavailable remains blocked');
 $before=$db->writerCalls;blocked(fn() => $s->acquire($b),'no retry after readback failure');check($before===$db->writerCalls,'no duplicate acquisition');

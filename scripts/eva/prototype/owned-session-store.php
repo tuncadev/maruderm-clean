@@ -87,8 +87,14 @@ final class OwnedSessionStore
 
     public function __construct(private readonly LeaseWriter $writer, private readonly OwnedSession $reader)
     {
-        $this->writerIdentity = $writer->inspect();
-        $this->readerIdentity = $reader->inspect();
+        try {
+            $this->writerIdentity = $writer->inspect();
+            $this->readerIdentity = $reader->inspect();
+        } catch (\Throwable $e) {
+            // Session establishment errors can contain connection configuration.
+            // Do not retain the original throwable as a chained exception.
+            throw new \RuntimeException('EVA owned-session configuration refused');
+        }
         if (!$this->writerIdentity->valid() || !$this->readerIdentity->valid()
             || $this->writerIdentity->serverIdentity !== $this->readerIdentity->serverIdentity
             || $this->writerIdentity->schemaIdentity !== $this->readerIdentity->schemaIdentity
@@ -143,7 +149,13 @@ final class OwnedSessionStore
             if ($now <= 0 || $lease->expires <= $now || $lease->expires - $now > 240) { return false; }
             $created = $this->writer->insertLease($lease->bytes());
             $this->assertSessions();
-            return $created && $this->ownsUnwrapped($lease);
+            if (!$created) { return false; } // ordinary insert-only contention
+            if (!$this->ownsUnwrapped($lease)) {
+                // Writer claimed success but independent evidence is missing.
+                // Poison the run: acquisition may have committed ambiguously.
+                throw new \RuntimeException('Acquisition not independently confirmed');
+            }
+            return true;
         });
     }
 
