@@ -38,8 +38,13 @@
 !wp-content/mu-plugins/**
 !wp-content/themes/
 !wp-content/themes/**
+# WordPress 7.2 bundled default theme is host-owned, not a project theme.
+wp-content/themes/ipsum/
 !wp-content/plugins/
-!wp-content/plugins/**
+# Installed plugins are host-owned; retain the bespoke Maruderm integration.
+wp-content/plugins/*
+!wp-content/plugins/maruderm-nova-poshta/
+!wp-content/plugins/maruderm-nova-poshta/**
 
 # Multilingual migration sources and guarded import tooling.
 !scripts/
@@ -48,6 +53,8 @@ scripts/*
 !scripts/import-russian-product-translations.php
 !scripts/test-rozetka-shipments.php
 !scripts/test-exact-price-coupon.php
+!scripts/check-wp-source-ownership.sh
+!scripts/test-wp-source-ownership.sh
 !scripts/test-holiday-sets.php
 !scripts/test-analytics-utm.php
 !scripts/test-analytics-website-report.php
@@ -64,6 +71,7 @@ products/*
 !docs/
 docs/*
 !docs/rozetka-shipment-automation.md
+!docs/wordpress-source-ownership.md
 !products/prom-product-translations-ru.json
 !products/prom-group-translations.json
 !products/generated-product-translations-ru-missing.json

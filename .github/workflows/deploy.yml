@@ -24,6 +24,11 @@ jobs:
           php-version: '8.3'
           coverage: none
 
+      - name: Validate WordPress source ownership
+        run: |
+          bash scripts/check-wp-source-ownership.sh index
+          bash scripts/test-wp-source-ownership.sh
+
       - name: Validate the dormant CRM webhook plugin
         run: |
           set -euo pipefail
@@ -63,15 +68,17 @@ jobs:
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
 
           remote_path=$(printf '%q' "${DEPLOY_PATH}")
+          deploy_sha=$(printf '%q' "${DEPLOY_SHA}")
           ssh \
             -i ~/.ssh/deploy_key \
             -p "${DEPLOY_PORT}" \
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "DEPLOY_PATH=${remote_path} bash -s" <<'REMOTE'
+            "DEPLOY_PATH=${remote_path} DEPLOY_SHA=${deploy_sha} bash -s" <<'REMOTE'
           set -euo pipefail
 
           if ! git -C "${DEPLOY_PATH}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -106,7 +113,11 @@ jobs:
           test "$(git branch --show-current)" = "master"
           test "$(git remote get-url origin)" = "git@github.com:tuncadev/maruderm-clean.git"
 
-          if [ -n "$(git status --porcelain)" ]; then
+          if ! worktree_status=$(git status --porcelain); then
+            echo "Cannot verify production worktree cleanliness; refusing deployment." >&2
+            exit 1
+          fi
+          if [ -n "${worktree_status}" ]; then
             echo "Production worktree is dirty; refusing deployment." >&2
             git status --short >&2
             exit 1
@@ -114,15 +125,24 @@ jobs:
 
           before_commit=$(git rev-parse HEAD)
           git fetch origin master
-          # Refuse to overwrite a host-local ignored file newly introduced by the release.
-          git diff --name-only --diff-filter=A HEAD..FETCH_HEAD | while IFS= read -r path; do
-            if { [ -e "$path" ] || [ -L "$path" ]; } && ! git ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
-              echo "A host-local file conflicts with the release; refusing deployment." >&2
-              exit 1
-            fi
-          done
-          git pull --ff-only origin master
+          target_commit=$(git rev-parse FETCH_HEAD)
+          test "${target_commit}" = "${DEPLOY_SHA}"
+          # The reviewed target guard refuses all runtime ownership transitions,
+          # including the one-time untracking migration. Never delete installed plugins.
+          git show "${target_commit}:scripts/check-wp-source-ownership.sh" |
+            bash -s -- transition "${before_commit}" "${target_commit}"
+          # Refuse host-local path and ancestor collisions before the merge.
+          git show "${target_commit}:scripts/check-wp-source-ownership.sh" |
+            bash -s -- collisions "${before_commit}" "${target_commit}"
+          # Defense in depth: Git must also refuse to overwrite an ignored file.
+          git merge --ff-only --no-overwrite-ignore "${target_commit}"
           after_commit=$(git rev-parse HEAD)
+          test "${after_commit}" = "${target_commit}"
+          if ! worktree_status=$(git status --porcelain); then
+            echo "Cannot verify post-deploy worktree cleanliness." >&2
+            exit 1
+          fi
+          test -z "${worktree_status}"
 
           printf 'before_commit=%s\n' "${before_commit}"
           printf 'after_commit=%s\n' "${after_commit}"
