@@ -7,12 +7,12 @@ require_once __DIR__.'/owned-session-store.php';
 final class SyntheticMysqliSession implements LeaseWriter
 {
     private \mysqli $db;
-    public function __construct(string $socket, private readonly string $marker, private readonly bool $write)
+    public function __construct(string $socket, private readonly string $marker, private readonly bool $write, int $lockWaitSeconds=3)
     {
         $root=realpath(__DIR__.'/runtime');$dir=realpath(dirname($socket));
         if(PHP_SAPI!=='cli'||getenv('EVA_SYNTHETIC_ONLY')!=='1'||$root===false||$dir===false
             ||!str_starts_with($dir,$root.DIRECTORY_SEPARATOR)||strlen($socket)>107||basename($socket)!=='mysqld.sock'
-            ||is_link($socket)||@filetype($socket)!=='socket'||!preg_match('/^[a-f0-9]{32}$/D',$marker)) {
+            ||is_link($socket)||@filetype($socket)!=='socket'||!preg_match('/^[a-f0-9]{32}$/D',$marker)||$lockWaitSeconds<1||$lockWaitSeconds>10) {
             throw new \RuntimeException('Synthetic socket refused');
         }
         try {
@@ -21,6 +21,7 @@ final class SyntheticMysqliSession implements LeaseWriter
                 ||!$db->set_charset('utf8mb4')||!$db->autocommit(true)) {throw new \RuntimeException('Synthetic setup refused');}
             $this->db=$db;
             if($this->scalar('SELECT marker FROM synthetic_marker')!==$marker)throw new \RuntimeException('Synthetic marker mismatch');
+            if(!$db->query('SET SESSION innodb_lock_wait_timeout='.$lockWaitSeconds))throw new \RuntimeException('Synthetic timeout setup failed');
         } catch(\Throwable $e){throw new \RuntimeException('Synthetic session setup refused');}
     }
     public function inspect():SessionEvidence
