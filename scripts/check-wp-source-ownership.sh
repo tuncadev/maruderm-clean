@@ -7,6 +7,7 @@ is_runtime_path() {
     wp-admin|wp-admin/*|wp-includes|wp-includes/*) return 0 ;;
     wp-content/plugins/maruderm-nova-poshta/*) return 1 ;;
     wp-content/plugins|wp-content/plugins/*) return 0 ;;
+    wp-content/themes/ipsum|wp-content/themes/ipsum/*) return 0 ;;
     */*) return 1 ;;
     wp-*.php|index.php|xmlrpc.php|license.txt|readme.html) return 0 ;;
     *) return 1 ;;

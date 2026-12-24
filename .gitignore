@@ -38,6 +38,8 @@
 !wp-content/mu-plugins/**
 !wp-content/themes/
 !wp-content/themes/**
+# WordPress 7.2 bundled default theme is host-owned, not a project theme.
+wp-content/themes/ipsum/
 !wp-content/plugins/
 # Installed plugins are host-owned; retain the bespoke Maruderm integration.
 wp-content/plugins/*

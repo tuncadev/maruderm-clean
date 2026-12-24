@@ -16,6 +16,7 @@ owned=(
   wp-content/mu-plugins/maruderm-eva-order-sync.php
   wp-content/themes/maruderm/style.css
   wp-content/themes/martfury/style.css
+  wp-content/themes/ipsum-custom/style.css
 )
 for p in "${owned[@]}"; do mkdir -p "$(dirname "$p")"; printf 'fixture\n' > "$p"; done
 git add .
@@ -32,7 +33,7 @@ bash "$guard" transition "$first" "$second"
 reject() {
   if "$@" >/dev/null 2>&1; then echo 'Unexpected guard acceptance' >&2; exit 1; fi
 }
-for p in wp-admin/example.php wp-includes/example.php wp-load.php wp-config.php index.php xmlrpc.php wp-content/plugins/index.php wp-content/plugins/woocommerce/woocommerce.php; do
+for p in wp-admin/example.php wp-includes/example.php wp-load.php wp-config.php index.php xmlrpc.php wp-content/plugins/index.php wp-content/plugins/woocommerce/woocommerce.php wp-content/themes/ipsum/style.css; do
   mkdir -p "$(dirname "$p")"
   printf 'runtime\n' > "$p"
   git add "$p"
