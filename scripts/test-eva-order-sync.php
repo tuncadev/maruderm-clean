@@ -23,7 +23,7 @@ function get_posts($args) { return $GLOBALS['wc_ids'] ?? [100, 101]; }
 function wc_get_product($id) { return new WC_Product($id); }
 function pll_get_post_language($id, $field = '') { return $id === 101 ? 'ru' : 'uk'; }
 function get_post_status($id) { return $GLOBALS['wc_parent_status'] ?? 'publish'; }
-function update_option($name, $value, $autoload = null) { $GLOBALS['options'][$name] = $value; return true; }
+function update_option($name, $value, $autoload = null) { if ((! empty($GLOBALS['fixture_fail_state_write']) && $name === Maruderm_Eva_Order_Synchronizer::STATE) || (! empty($GLOBALS['fixture_fail_links_write']) && $name === Maruderm_Eva_Order_Synchronizer::LINKS)) { return false; } $GLOBALS['options'][$name] = $value; return true; }
 function add_option($name, $value, $d = '', $a = null) { if (isset($GLOBALS['options'][$name])) { return false; } $GLOBALS['options'][$name] = $value; return true; }
 function wp_generate_uuid4() { return 'lock'; }
 function maybe_serialize($v) { return serialize($v); }
@@ -638,4 +638,163 @@ try {
     $create->invoke(new Maruderm_Eva_Order_Synchronizer(), $wrongNameClient, Maruderm_Eva_Order_Mapper::payload(eva(), $offers));
     check(false, 'English name in CRM read-back must be reported');
 } catch (RuntimeException $e) { check(str_contains($e->getMessage(), 'розбіжностями'), 'Read-back detects name mismatch despite correct SKU and total'); }
+
+// Discovery completeness: test the actual synchronizer against the observed
+// data/pagination.count envelope without assuming stable provider ordering.
+final class PaginatedEvaFixture
+{
+    public ?array $visible = null;
+    public ?string $rejectDetail = null;
+    public ?string $deadlineAfterDetail = null;
+    public ?Maruderm_Eva_Order_Synchronizer $synchronizer = null;
+    public string $fault = '';
+    public array $offsets = [];
+    public function __construct(public Fixture $inner) {}
+    public function eva($method, $path, $body = null): array
+    {
+        if ($method === 'GET' && str_starts_with($path, '/orders?')) {
+            parse_str((string) parse_url($path, PHP_URL_QUERY), $query);
+            $offset = (int) $query['offset'];
+            $this->offsets[] = $offset;
+            $ids = $this->visible ?? array_keys($this->inner->eva);
+            $ids = array_values(array_filter($ids, fn($id) => strtotime($this->inner->eva[$id]['updated']) >= strtotime($query['updated_from'])));
+            $rows = array_map(fn($id) => array_intersect_key($this->inner->eva[$id], ['id' => true, 'updated' => true]),
+                array_slice($ids, $offset, (int) $query['limit']));
+            $page = ['success' => true, 'data' => $rows, 'pagination' => ['count' => count($ids), 'page' => intdiv($offset, 100) + 1, 'page_size' => 100]];
+            if ($this->fault === 'missing_count') { unset($page['pagination']['count']); }
+            if ($this->fault === 'malformed_data') { $page['data'] = ['invalid' => true]; }
+            if ($this->fault === 'short_page' && count($rows) > 1) { array_pop($page['data']); }
+            if ($this->fault === 'changing_count' && $offset > 0) { $page['pagination']['count']++; }
+            if ($this->fault === 'duplicate_id' && $offset > 0 && $rows !== []) { $page['data'][0] = ['id' => $ids[0], 'updated' => $this->inner->eva[$ids[0]]['updated']]; }
+            if ($this->fault === 'invalid_timestamp' && $rows !== []) { $page['data'][0]['updated'] = null; }
+            if ($this->fault === 'relative_timestamp' && $rows !== []) { $page['data'][0]['updated'] = 'tomorrow'; }
+            if ($this->fault === 'page_429' && $offset > 0) { throw new RuntimeException('Fixture listing interrupted', 429); }
+            return $page;
+        }
+        if ($method === 'GET') {
+            $id = rawurldecode(substr($path, strlen('/orders/')));
+            if ($id === $this->rejectDetail) { $this->rejectDetail = null; throw new RuntimeException('Fixture detail interrupted', 429); }
+            if ($id === $this->deadlineAfterDetail && $this->synchronizer !== null) {
+                (new ReflectionProperty(Maruderm_Eva_Order_Synchronizer::class, 'deadline'))->setValue($this->synchronizer, microtime(true) - 1);
+            }
+        }
+        return $this->inner->eva($method, $path, $body);
+    }
+    public function crm($method, $path, $body = null): array { return $this->inner->crm($method, $path, $body); }
+}
+function paginatedFixture(int $count, bool $sameTimestamp = false, bool $descending = false): array
+{
+    [$inner, $s] = fresh();
+    for ($i = 0; $i < $count; $i++) {
+        $id = '8-fixture-scan-' . $i;
+        $stamp = gmdate('c', strtotime('2026-10-20T00:00:00Z') + ($sameTimestamp ? 0 : $i * 60));
+        $inner->eva[$id] = eva($id, 9, ['created' => $stamp, 'updated' => $stamp]);
+    }
+    $f = new PaginatedEvaFixture($inner);
+    if ($descending) { $f->visible = array_reverse(array_keys($inner->eva)); }
+    return [$f, $s];
+}
+$stateKey = Maruderm_Eva_Order_Synchronizer::STATE;
+$cleanRun = new ReflectionMethod(Maruderm_Eva_Order_Synchronizer::class, 'cleanRun');
+foreach ([[false,true],[false,false],[true,false]] as [$same,$descending]) {
+    [$f,$s] = paginatedFixture(1001,$same,$descending);
+    $previewBefore = $GLOBALS['options'];
+    $preview = $s->sync($f,true);
+    check($preview['discovery_incomplete'] && $GLOBALS['options'] === $previewBefore && $f->inner->writes === [], 'Incomplete preview is read-only');
+    $r = $s->sync($f,false);
+    $state = get_option($stateKey,[]);
+    check($r['discovery_incomplete'] && $r['discovery_reason'] === 'page_limit' && ! $cleanRun->invoke(null,$r)
+        && ! isset($state['eva_cursor']), '1,001-row scan is incomplete regardless of ordering or shared timestamp');
+    check(count($state['collection_pending']) === 1000 && $state['discovery_progress']['next_offset'] === 1000
+        && $state['discovery_progress']['expected_count'] === 1001 && $f->inner->evaDetailReads === [] && $f->inner->writes === [],
+        'Incomplete scan retains validated IDs and diagnostic position without actions');
+    $r = $s->sync($f,false);
+    check($r['discovery_incomplete'] && ! isset(get_option($stateKey)['eva_cursor']) && count(get_option($stateKey)['collection_pending']) === 1000,
+        'Repeated overflow never advances watermark or doubles pending rows');
+    // Simulate a later independently complete listing of the one remaining order;
+    // pending rows from the earlier partial scan must be processed even when omitted now.
+    $remaining = array_values(array_diff(array_keys($f->inner->eva),array_keys(get_option($stateKey)['collection_pending'])));
+    check(count($remaining) === 1,'One synthetic row remains outside capped discovery');
+    $f->visible = $remaining;
+    $r = $s->sync($f,false);
+    check(! $r['discovery_incomplete'] && ! $r['queue_incomplete'] && $cleanRun->invoke(null,$r)
+        && count(array_unique($f->inner->evaDetailReads)) === 1001 && $f->inner->writes === []
+        && get_option($stateKey)['collection_pending'] === [] && ! isset(get_option($stateKey)['discovery_progress']),
+        'Complete later scan resumes all retained IDs without skipped rows or writes');
+}
+[$f,$s] = paginatedFixture(1001);
+$s->sync($f,false);
+ob_start(); $s->notice(); $notice = ob_get_clean();
+check(str_contains($notice,'Неповний пошук EVA') && str_contains($notice,'Необроблені виявлені замовлення: 1000')
+    && ! str_contains($notice,'8-fixture-scan-'), 'Blocked discovery notice exposes only aggregate pending count, not order IDs');
+[$f,$s] = paginatedFixture(1000);
+$r = $s->sync($f,false);
+check(! $r['discovery_incomplete'] && $cleanRun->invoke(null,$r) && count($f->inner->evaDetailReads) === 1000,
+    'Exactly 1,000 distinct rows and matching count are a complete positive control');
+foreach (['missing_count','malformed_data','short_page','changing_count','duplicate_id','invalid_timestamp','relative_timestamp','page_429'] as $fault) {
+    [$f,$s] = paginatedFixture(101);
+    $f->fault = $fault;
+    $r = $s->sync($f,false);
+    check($r['discovery_incomplete'] && ! $cleanRun->invoke(null,$r)
+        && ! isset(get_option($stateKey)['eva_cursor']) && $f->inner->evaDetailReads === [] && $f->inner->writes === [],
+        'Malformed or interrupted discovery does not act or advance: '.$fault);
+    if (in_array($fault,['changing_count','duplicate_id','page_429'],true)) {
+        check(count(get_option($stateKey)['collection_pending']) === 100,'Previously validated page remains pending: '.$fault);
+    }
+    $obs = Maruderm_Eva_Order_Synchronizer::observerSummary(['last_run'=>$r,'checked_at'=>gmdate('c',$now)],$now);
+    check($obs['observed_sync_at'] === null,'Incomplete discovery cannot present a completed observer sample');
+}
+// 429 after one successful synthetic create: save failed ID and unattempted successor.
+[$inner,$s] = fresh();
+foreach ([60,20,0] as $i => $minutes) {
+    $id = '8-fixture-retry-'.$i;
+    $stamp = gmdate('c',strtotime('2026-10-20T00:00:00Z')+$minutes*60);
+    $phone = '05011111'.sprintf('%02d',$i);
+    $inner->eva[$id] = eva($id,1,['created'=>$stamp,'updated'=>$stamp,'customer'=>['phone'=>$phone],'recipient'=>['phone'=>$phone]]);
+}
+$f = new PaginatedEvaFixture($inner); $f->rejectDetail = '8-fixture-retry-1';
+$r = $s->sync($f,false); $state = get_option($stateKey,[]);
+check($r['collection_interrupted'] && $r['queue_incomplete'] && ! isset($state['eva_cursor'])
+    && isset($state['retry']['8-fixture-retry-1'],$state['collection_pending']['8-fixture-retry-2']),
+    '429 holds cursor, saves failed and unattempted IDs separately');
+check(count(array_filter($inner->writes,fn($w)=>$w[0]==='crm' && $w[1]==='POST'))===1,'First synthetic order created once before interruption');
+$f->visible = [];
+$r = $s->sync($f,false);
+check(! $r['queue_incomplete'] && ! $r['collection_interrupted'] && get_option($stateKey)['collection_pending'] === []
+    && get_option($stateKey)['retry'] === [] && count(get_option(Maruderm_Eva_Order_Synchronizer::LINKS)) === 3,
+    'Interrupted work resumes even when no IDs appear again in listing');
+$posts = array_values(array_filter($inner->writes,fn($w)=>$w[0]==='crm' && $w[1]==='POST'));
+check(count($posts)===3 && count(array_unique(array_map(fn($w)=>$w[3]['source_uuid'],$posts)))===3, 'Exactly one synthetic create for each ID, no duplicate on restart');
+[$f,$s] = paginatedFixture(3);
+$f->synchronizer = $s; $f->deadlineAfterDetail = '8-fixture-scan-0';
+$r = $s->sync($f,false);
+check($r['budget_exhausted'] && $r['queue_incomplete'] && ! isset(get_option($stateKey)['eva_cursor']) && count(get_option($stateKey)['collection_pending'])===2,
+    'Budget cutoff preserves both unattempted rows before advancing cursor');
+$f->deadlineAfterDetail = null; $f->visible = [];
+$r = $s->sync($f,false);
+check(! $r['queue_incomplete'] && count(array_unique($f->inner->evaDetailReads))===3 && $f->inner->writes===[],
+    'Budget-cutoff pending rows resume without listing or writes');
+[$f,$s] = paginatedFixture(1);
+$GLOBALS['fixture_fail_state_write'] = true;
+try { $s->sync($f,false); check(false,'Unverified pending persistence must block action'); }
+catch (RuntimeException $e) { check($f->inner->evaDetailReads===[] && $f->inner->writes===[], 'Pending persistence failure blocks all order actions'); }
+unset($GLOBALS['fixture_fail_state_write']);
+[$inner,$s] = fresh();
+$inner->eva['8-fixture-link-save'] = eva('8-fixture-link-save');
+$f = new PaginatedEvaFixture($inner);
+$GLOBALS['fixture_fail_links_write'] = true;
+try { $s->sync($f,false); check(false,'Unverified link persistence may not commit cursor'); }
+catch (RuntimeException $e) {
+    $state = get_option($stateKey,[]);
+    check(isset($state['collection_pending']['8-fixture-link-save']) && ! isset($state['eva_cursor'])
+        && count(array_filter($inner->writes,fn($w)=>$w[0]==='crm' && $w[1]==='POST'))===1,
+        'Link persistence failure leaves pending ID and old cursor for exact source_uuid recovery');
+}
+unset($GLOBALS['fixture_fail_links_write']);
+$f->visible=[];
+$r = $s->sync($f,false);
+check(isset(get_option(Maruderm_Eva_Order_Synchronizer::LINKS)['8-fixture-link-save'])
+    && get_option($stateKey)['collection_pending']===[] && count(array_filter($inner->writes,fn($w)=>$w[0]==='crm' && $w[1]==='POST'))===1,
+    'Pending link is recovered after restart without duplicate create');
+
 echo "EVA order sync: {$checks} checks passed\n";

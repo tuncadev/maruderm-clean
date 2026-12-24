@@ -84,6 +84,31 @@ intake and retries, so a later exact KeyCRM match does not depend on another EVA
 Provider changes between the final read and POST cannot be made
 atomic by the WordPress integration.
 
+### Discovery completeness and interrupted collection
+
+The importer keeps a committed `eva_cursor` separately from the `collection_pending` ID map and
+`discovery_progress` diagnostic record. The observed EVA envelope uses `data` and `pagination.count`;
+missing/malformed counts or rows, changed counts, duplicate IDs, short pages before the reported total,
+later listing interruptions, budget exhaustion, or data beyond the ten-page cap are explicitly incomplete.
+The diagnostic offset is **not** a resume token: stable ordering, fixed snapshots and an authoritative
+continuation contract have not been established. On incomplete discovery the importer retains validated
+IDs, keeps the old watermark, and performs no order import/reconciliation actions. Do not reset or
+manually advance the cursor, widen the overlap as a supposed guarantee, or blindly resume offsets.
+An overflowing window therefore remains blocked pending a separately validated provider pagination contract.
+
+On a later complete listing, retained IDs are processed even if absent from that listing. All fresh/retry
+IDs are persisted and read back before any downstream action. Interrupted or exhausted intake leaves
+unattempted IDs pending and failed attempts in the retry map; the watermark does not advance until
+complete discovery and queue handling have succeeded (or attempted failures are durably recorded).
+A failed link save leaves the pending state and old cursor available for exact source_uuid lookup, not
+another blind create. The local state does not claim atomicity with an external provider POST. Existing
+post-create line/time verification and provider stable-order semantics require separate evidence.
+
+The report flags `discovery_incomplete` and `queue_incomplete`; neither may be marked a clean run or
+completed observer attempt. The operator notice shows a blocked discovery and aggregate pending count;
+historical verified timestamps retain their previous value. These safety controls were evaluated against
+offline fake clients, not a new production order or a live 1,001-row listing.
+
 The existing WooCommerce Orders admin notice (capability `manage_woocommerce`) shows the local count of
 open import holds, the oldest hold age when known, the count of retries not already counted as holds, and the last
 successfully completed scheduler check in UTC. That timestamp is not proof of full provider or queue coverage.
