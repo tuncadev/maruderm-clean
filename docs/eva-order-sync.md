@@ -152,6 +152,81 @@ of the bounded source-wide manual search separately before rollout; this guard d
 concurrent or not-yet-visible remote record cannot exist. Complete discovery can still advance independently
 because the unresolved ID is durably owned by its separate review queue.
 
+### Final dispatch and ownership guard
+
+Write runs acquire an owner-specific, 240-second option-row lease by exclusive insert
+under the unique option name. WordPress add_option is not used for acquisition:
+its duplicate-key update can replace a competing writer. Lease release and stale
+takeover compare the exact serialized bytes. Only stale takeover has the atomic
+DB-clock expiry predicate (UNIX_TIMESTAMP() >= recorded expiry), so a faster PHP
+clock cannot remove a still-valid DB lease. New lease expiry derives from DB time;
+owner-only release uses the exact acquired token. The owner is verified against
+the actual DB row and DB clock, not object-cache reads. Preview does not mutate
+the lease. The scheduler catches storage/preflight failure, records an error in
+the WooCommerce log, and returns without changing state if no lease was acquired.
+State-reporting or release errors are separately contained so other callbacks on
+the shared cron hook continue; a failed release remains subject to DB-clock expiry.
+
+The 170-second run budget uses wall and monotonic clocks, with a 20-second reserve
+for the configured HTTP timeout and lease expiry. The importer checks before
+recording creation intent, after verified intent persistence, and again in the client
+immediately before HTTP dispatch (after rate limiting and request construction).
+The callback checks reconciliation status and payment writes too. An expired
+deadline before intent leaves durable retry ownership; after intent, a stopped
+dispatch retains the original review and never blindly POSTs on later absence.
+
+### Draft lease-fenced persistence (real DB validation still required)
+
+A PHP ownership precheck followed by update_option is unsafe if the old process
+pauses before writing and a successor acquires the lease in between.
+The candidate replaces state and link saves with a single conditional
+INSERT ... SELECT ... FOR UPDATE ... ON DUPLICATE KEY UPDATE statement. It selects
+the exact binary serialized lease row, requires its DB-clock expiry to be in the
+future, and intends to lock the lease row through completion of the state upsert.
+It never falls back to update_option. Direct DB reads verify state/link content;
+only their option keys and WordPress's alloptions/notoptions caches are invalidated.
+An SQL failure or missing/changed lease aborts the old writer.
+
+Fail-closed prerequisites are an InnoDB options table, a one-column unique
+option_name index, autocommit enabled, and a proven inactive session transaction.
+The candidate deliberately rejects an unknown explicit-transaction status
+(@@session.in_transaction unsupported, NULL or nonzero). Autocommit alone would
+not prove a durable commit if WordPress is inside an explicit transaction. A
+separate verified session-status method is required for engines without that
+capability. DB and PHP clock behavior must be validated together.
+
+The PHP fixture models the exact review interleaving (former writer pauses after
+the precheck; successor acquires lease and commits newer state/links; former
+statement resumes), stale cache and statement failure, PHP/DB clock skew and
+expiry boundary, and shared cron callback failure containment. It proves the expected
+control flow, **not** InnoDB locking/isolation semantics. The disposable private
+Unix-socket MySQL initialization was blocked by host permission (errno 13);
+no real SQL engine test ran. Before release run these acceptance tests against a
+fresh synthetic schema on the same engine/version/isolation used in staging:
+
+1. Validate the exact SQL syntax, unique index, DB clock, autocommit and explicit
+   transaction-state capability. Unknown capability must reject write work.
+2. On independent connections, pause former writer after PHP precheck, expire/
+   replace lease and commit successor's intent/link rows, then resume former's
+   exact statement. It must affect zero rows and preserve both newer rows
+   byte-for-byte. No fallback ordinary option update may occur.
+3. Hold target state row on connection A; start fenced insert/update on B, wait
+   for confirmed lock contention, then attempt lease replacement from C. Verify
+   C cannot replace lease after B has selected/locked it until B commits/rolls back;
+   after takeover, B must not overwrite successor state. Repeat under deployed
+   isolation settings for both existing and absent state/link rows.
+4. Induce a statement error/rollback and DB reconnect during persistence: prior
+   durable state must survive, no transport call, safe retry or original review.
+   Verify primary-consistent authoritative readback and eviction of the scoped
+   option cache keys under the host's actual persistent-cache configuration.
+
+This is not an atomic distributed transaction. Even with verified local SQL,
+process suspension between the last DB check and external HTTP dispatch,
+provider-side fencing/idempotency and whether the HTTP timeout bounds remote
+completion remain unresolved. Never infer that an unobserved remote action
+did not occur. A persisted original intent requires verified readback or
+explicit operator resolution.
+
 ### Remaining release blockers
 
 This candidate does not prove historical imports or source mapping are correct: original evidence
@@ -160,9 +235,9 @@ expectation from changed source data or retrospectively adjust their payment or 
 documented actual KeyCRM lookup/readback fields and currency semantics against authorized sanitized
 read-only evidence before rollout, including any source mapping anomalies. The initial native
 KeyCRM New-order automations may fire on a POST even if subsequent verification fails; this
-review does not prevent or undo that initial effect. The deadline/lock must also be checked
-immediately before a potentially side-effecting POST, including after offer resolution and final
-source read. Stable EVA provider continuation remains unverified and overflowing discovery blocks.
+review does not prevent or undo that initial effect. The new deadline/lease guards and
+mocked fenced-statement cases require independent review and real database/staging
+checks above before release. Stable EVA provider continuation remains unverified and overflowing discovery blocks.
 No live rollout, historical replay or order/payment/shipment actions are authorized by an offline test result.
 
 The existing WooCommerce Orders admin notice (capability `manage_woocommerce`) shows the local count of
