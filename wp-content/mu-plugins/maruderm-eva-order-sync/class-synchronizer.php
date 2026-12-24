@@ -18,6 +18,10 @@ final class Maruderm_Eva_Order_Synchronizer
     private const IMPORT_HOLD_RECHECK_BATCH = 5;
 
     private float $deadline = 0;
+    private float $monotonicDeadline = 0;
+    private ?array $lease = null;
+    // Reserve the configured transport timeout before entering a write.
+    private const WRITE_WINDOW = 20;
 
     public function register(): void
     {
@@ -33,12 +37,9 @@ final class Maruderm_Eva_Order_Synchronizer
     public function run(): void
     {
         if (! get_option(self::ENABLED, false)) { return; }
-        $lock = ['owner' => wp_generate_uuid4(), 'expires' => time() + 240];
-        $old = get_option(self::LOCK);
-        if (is_array($old) && ($old['expires'] ?? 0) < time()) { $this->unlock($old); }
-        if (! add_option(self::LOCK, $lock, '', false)) { return; }
+        if (! $this->acquireLease()) { return; }
         try {
-            $report = $this->sync(new Maruderm_Eva_Order_Client(), false);
+            $report = $this->syncLocked(new Maruderm_Eva_Order_Client(), false);
             $state = get_option(self::STATE, []);
             foreach ($report['orders'] as $row) {
                 if (in_array($row['action'], ['review', 'error'], true)) {
@@ -49,21 +50,34 @@ final class Maruderm_Eva_Order_Synchronizer
             $state['checked_at'] = gmdate('c');
             if (self::cleanRun($report)) { $state['last_verified_sync_at'] = $state['checked_at']; }
             $state['last_run'] = $report;
-            update_option(self::STATE, $state, false);
+            $this->persistPending($state);
         } catch (Throwable $e) {
-            $state = get_option(self::STATE, []);
-            $state['error'] = $e->getMessage();
-            update_option(self::STATE, $state, false);
+            // A former owner must not overwrite the successor's state.
+            if ($this->ownsLease()) {
+                $state = get_option(self::STATE, []);
+                $state['error'] = $e->getMessage();
+                $this->persistPending($state);
+            }
             wc_get_logger()->error($e->getMessage(), ['source' => self::LOG]);
-        } finally { $this->unlock($lock); }
+        } finally { $this->releaseLease(); }
     }
 
     /** Preview performs reads only. Writes are followed by read-back; failed writes are never retried in the same run. */
     public function sync(object $client, bool $preview = true): array
     {
+        if ($preview) { return $this->syncLocked($client, true); }
+        if (! $this->acquireLease()) { throw new RuntimeException('EVA: синхронізація вже виконується'); }
+        try { return $this->syncLocked($client, false); }
+        finally { $this->releaseLease(); }
+    }
+
+    private function syncLocked(object $client, bool $preview): array
+    {
         $this->deadline = microtime(true) + 170;
+        $this->monotonicDeadline = hrtime(true) / 1e9 + 170;
         $since = (string) get_option(self::SINCE, '');
         if (strtotime($since) === false || $since === '') { throw new RuntimeException('Не задано дату початку імпорту EVA'); }
+        if (! $preview) { $this->assertLease(); }
         $state = get_option(self::STATE, []);
         $links = get_option(self::LINKS, []);
         $report = ['preview' => $preview, 'orders' => []];
@@ -113,6 +127,7 @@ final class Maruderm_Eva_Order_Synchronizer
         foreach ($queue as $evaId) {
             $evaId = (string) $evaId;
             if ($this->outOfTime()) { break; }
+            if (! $preview) { $this->assertLease(); }
             // A create attempt has its own read-only review lane. Never regenerate the
             // expectation from a changed EVA order or blindly POST again, even if missing.
             if (array_key_exists($evaId, $state['creation_reviews'])) {
@@ -264,7 +279,9 @@ final class Maruderm_Eva_Order_Synchronizer
 
     private function persistLinks(array $links): void
     {
+        $this->assertLease();
         update_option(self::LINKS, $links, false);
+        $this->assertLease();
         if (get_option(self::LINKS, []) !== $links) {
             throw new RuntimeException('Не вдалося зберегти зв’язки EVA');
         }
@@ -273,7 +290,9 @@ final class Maruderm_Eva_Order_Synchronizer
     /** Persist and verify before work; false from update_option also means unchanged. */
     private function persistPending(array $state): void
     {
+        $this->assertLease();
         update_option(self::STATE, $state, false);
+        $this->assertLease();
         if (get_option(self::STATE, []) !== $state) {
             throw new RuntimeException('Не вдалося зберегти стан черги EVA');
         }
@@ -310,6 +329,7 @@ final class Maruderm_Eva_Order_Synchronizer
         foreach (array_slice($queue, 0, self::RECONCILE_BATCH) as $evaId) {
             $evaId = (string) $evaId;
             if ($this->outOfTime()) { break; }
+            if (! $preview) { $this->assertLease(); }
             $crmId = (int) $links[$evaId]['crm'];
             $row = ['eva' => $evaId, 'crm' => $crmId];
             try {
@@ -372,13 +392,15 @@ final class Maruderm_Eva_Order_Synchronizer
         if ($decision['action'] === 'push_eva') {
             $body = ['status' => $decision['target']];
             if (! empty($decision['tracking_number'])) { $body['tracking_number'] = $decision['tracking_number']; }
-            $client->eva('PATCH', '/orders/' . rawurlencode($evaId) . '/status', $body);
+            $this->assertDispatch();
+            $client->eva('PATCH', '/orders/' . rawurlencode($evaId) . '/status', $body, fn() => $this->assertDispatch());
             $verified = $client->eva('GET', '/orders/' . rawurlencode($evaId))['data'];
             if ((int) ($verified['status'] ?? 0) !== $decision['target']) {
                 throw new RuntimeException('Статус EVA не підтверджено після запису');
             }
         } else {
-            $client->crm('PUT', '/order/' . $crmId, ['status_id' => $decision['target']]);
+            $this->assertDispatch();
+            $client->crm('PUT', '/order/' . $crmId, ['status_id' => $decision['target']], fn() => $this->assertDispatch());
             $verified = $client->crm('GET', '/order/' . $crmId);
             if ((int) ($verified['status_id'] ?? 0) !== $decision['target']) {
                 throw new RuntimeException('Статус KeyCRM не підтверджено після запису');
@@ -396,7 +418,8 @@ final class Maruderm_Eva_Order_Synchronizer
         if (! $payment || (int) $payment['id'] !== (int) $expected['id'] || ($fresh['status_id'] ?? null) !== ($crm['status_id'] ?? null)) {
             throw new RuntimeException('Оплата змінилася під час перевірки; повторна перевірка наступним запуском');
         }
-        $client->crm('PUT', '/order/' . $crmId . '/payment/' . (int) $payment['id'], ['status' => 'paid', 'payment_date' => gmdate('Y-m-d H:i:s')]);
+        $this->assertDispatch();
+        $client->crm('PUT', '/order/' . $crmId . '/payment/' . (int) $payment['id'], ['status' => 'paid', 'payment_date' => gmdate('Y-m-d H:i:s')], fn() => $this->assertDispatch());
         $verified = $client->crm('GET', '/order/' . $crmId . '?include=payments');
         $after = array_values(array_filter($verified['payments'] ?? [], fn($p) => (int) ($p['id'] ?? 0) === (int) $payment['id']));
         if (count($verified['payments'] ?? []) !== 1 || ($after[0]['status'] ?? '') !== 'paid') {
@@ -617,9 +640,11 @@ final class Maruderm_Eva_Order_Synchronizer
         if (array_key_exists($evaId, $state['creation_reviews'])) {
             throw new RuntimeException('Створення KeyCRM вже очікує підтвердження');
         }
+        $this->assertDispatch();
         $state['creation_reviews'][$evaId] = ['expected' => $expected, 'since' => time()];
         $this->persistPending($state);
-        $response = $client->crm('POST', '/order', $payload);
+        $this->assertDispatch();
+        $response = $client->crm('POST', '/order', $payload, fn() => $this->assertDispatch());
         if (array_key_exists('id', $response)) {
             $id = Maruderm_Eva_Create_Evidence::positiveInt($response['id']);
             if ($id === null) { throw new RuntimeException('Некоректний ідентифікатор створення KeyCRM'); }
@@ -661,7 +686,69 @@ final class Maruderm_Eva_Order_Synchronizer
 
     private function outOfTime(): bool
     {
-        return microtime(true) > $this->deadline;
+        return microtime(true) >= $this->deadline || hrtime(true) / 1e9 >= $this->monotonicDeadline;
+    }
+
+    private function acquireLease(): bool
+    {
+        if ($this->lease !== null) { return false; }
+        global $wpdb;
+        $lock = ['owner' => wp_generate_uuid4(), 'expires' => time() + 240];
+        $raw = $this->leaseValue();
+        if ($raw !== null) {
+            $old = @unserialize($raw, ['allowed_classes' => false]);
+            if (is_array($old) && is_string($old['owner'] ?? null) && is_int($old['expires'] ?? null)
+                && $old['expires'] < time() && hash_equals($raw, maybe_serialize($old))) {
+                $this->unlock($old);
+            }
+        }
+        // WP add_option uses an ON DUPLICATE KEY UPDATE; contention must
+        // never overwrite a successor. Insert-only under the unique option_name.
+        $inserted = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')", self::LOCK, maybe_serialize($lock)));
+        if ($inserted !== 1) { return false; }
+        $this->lease = $lock;
+        wp_cache_delete(self::LOCK, 'options');
+        wp_cache_delete('notoptions', 'options');
+        if (! $this->ownsLease()) { $this->releaseLease(); return false; }
+        return true;
+    }
+
+    private function releaseLease(): void
+    {
+        $lock = $this->lease;
+        $this->lease = null;
+        if ($lock !== null) { $this->unlock($lock); }
+    }
+
+    /** Read the actual option row, not a possibly stale persistent object cache. */
+    private function leaseValue(): ?string
+    {
+        global $wpdb;
+        $value = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::LOCK));
+        return is_string($value) ? $value : null;
+    }
+
+    private function ownsLease(): bool
+    {
+        if ($this->lease === null || $this->lease['expires'] <= time()) { return false; }
+        $value = $this->leaseValue();
+        return $value !== null && hash_equals(maybe_serialize($this->lease), $value);
+    }
+
+    private function assertLease(): void
+    {
+        if (! $this->ownsLease()) { throw new RuntimeException('EVA: право синхронізації втрачено'); }
+    }
+
+    /** Check both before durable intent and at the last transport dispatch point. */
+    private function assertDispatch(): void
+    {
+        $this->assertLease();
+        if (microtime(true) + self::WRITE_WINDOW >= $this->deadline
+            || hrtime(true) / 1e9 + self::WRITE_WINDOW >= $this->monotonicDeadline
+            || time() + self::WRITE_WINDOW >= $this->lease['expires']) {
+            throw new RuntimeException('EVA: недостатньо часу для безпечного запису');
+        }
     }
 
     private static function cleanRun(mixed $report): bool

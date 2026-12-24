@@ -5,6 +5,7 @@ define('HOUR_IN_SECONDS', 3600);
 require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-eva-order-sync/class-policy.php';
 require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-eva-order-sync/class-order-mapper.php';
 require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-eva-order-sync/class-synchronizer.php';
+require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-eva-order-sync/class-client.php';
 require_once __DIR__ . '/../wp-content/mu-plugins/maruderm-eva-order-sync/class-hold-observer.php';
 
 $checks = 0;
@@ -23,9 +24,9 @@ function get_posts($args) { return $GLOBALS['wc_ids'] ?? [100, 101]; }
 function wc_get_product($id) { return new WC_Product($id); }
 function pll_get_post_language($id, $field = '') { return $id === 101 ? 'ru' : 'uk'; }
 function get_post_status($id) { return $GLOBALS['wc_parent_status'] ?? 'publish'; }
-function update_option($name, $value, $autoload = null) { if ((! empty($GLOBALS['fixture_fail_state_write']) && $name === Maruderm_Eva_Order_Synchronizer::STATE) || (! empty($GLOBALS['fixture_fail_links_write']) && $name === Maruderm_Eva_Order_Synchronizer::LINKS) || (! empty($GLOBALS['fixture_fail_review_write']) && $name === Maruderm_Eva_Order_Synchronizer::STATE && ! empty($value['creation_reviews']))) { return false; } $GLOBALS['options'][$name] = $value; return true; }
+function update_option($name, $value, $autoload = null) { if ((! empty($GLOBALS['fixture_fail_state_write']) && $name === Maruderm_Eva_Order_Synchronizer::STATE) || (! empty($GLOBALS['fixture_fail_links_write']) && $name === Maruderm_Eva_Order_Synchronizer::LINKS) || (! empty($GLOBALS['fixture_fail_review_write']) && $name === Maruderm_Eva_Order_Synchronizer::STATE && ! empty($value['creation_reviews']))) { return false; } $GLOBALS['options'][$name] = $value; if (isset($GLOBALS['fixture_after_option_write'])) { ($GLOBALS['fixture_after_option_write'])($name,$value); } return true; }
 function add_option($name, $value, $d = '', $a = null) { if (isset($GLOBALS['options'][$name])) { return false; } $GLOBALS['options'][$name] = $value; return true; }
-function wp_generate_uuid4() { return 'lock'; }
+function wp_generate_uuid4() { static $serial = 0; return 'lock-' . ++$serial; }
 function maybe_serialize($v) { return serialize($v); }
 function wp_cache_delete($k, $g) { return true; }
 function wc_get_logger() { return new class { public function __call($m, $a) { $GLOBALS['logs'][] = [$m, $a[0]]; } }; }
@@ -42,7 +43,26 @@ function wp_remote_post($url, $args) {
     return ['success' => true, 'data' => [$GLOBALS['np_document']]];
 }
 $GLOBALS['wpdb'] = new class { public $options = 'wp_options';
-    public function delete($t, $where) { unset($GLOBALS['options'][$where['option_name']]); return 1; } };
+    public function prepare($sql,...$args) { return [$sql,$args]; }
+    public function query($params) {
+        [$sql,[$name,$value]]=$params;
+        if (!str_contains($sql,'INSERT IGNORE') || str_contains($sql,'ON DUPLICATE KEY UPDATE')) { throw new LogicException('Lease acquisition must be insert-only'); }
+        if (isset($GLOBALS['fixture_before_lock_insert'])) { ($GLOBALS['fixture_before_lock_insert'])(); }
+        if (isset($GLOBALS['options'][$name])) { return 0; }
+        $GLOBALS['options'][$name] = unserialize($value);
+        return 1;
+    }
+    public function get_var($params) {
+        [,[$name]]=$params;
+        if (!empty($GLOBALS['fixture_lock_db_missing'])) { return null; }
+        $value = $GLOBALS['options'][$name] ?? null;
+        return $value === null ? null : serialize($value);
+    }
+    public function delete($t, $where) {
+        $name = $where['option_name'];
+        if (!isset($GLOBALS['options'][$name]) || serialize($GLOBALS['options'][$name]) !== $where['option_value']) { return 0; }
+        unset($GLOBALS['options'][$name]); return 1;
+    } };
 
 function eva(string $id = '8-1', int $status = 1, array $extra = []): array {
     return array_replace_recursive([
@@ -170,7 +190,7 @@ final class Fixture {
     public ?Closure $beforeWrite = null;
     public bool $throttle = false;
     public ?int $rejectOrderLookup = null;
-    public function eva(string $method, string $path, ?array $body = null): array {
+    public function eva(string $method, string $path, ?array $body = null, ?callable $beforeDispatch = null): array {
         if ($this->throttle) { throw new RuntimeException('API HTTP 429', 429); }
         if ($method === 'GET' && str_starts_with($path, '/orders?')) {
             $orders = $this->evaListOnly === null ? $this->eva : array_intersect_key($this->eva, array_flip($this->evaListOnly));
@@ -181,6 +201,7 @@ final class Fixture {
         $id = rawurldecode($m[1]);
         if ($method === 'GET') { $this->evaDetailReads[] = $id; return ['success' => true, 'data' => $this->eva[$id]]; }
         if ($this->beforeWrite) { ($this->beforeWrite)($this); }
+        if ($beforeDispatch !== null) { $beforeDispatch(); }
         $allowed = [1 => [9, 10, 11], 11 => [12, 9, 10], 12 => [9, 10]];
         check(in_array($body['status'], $allowed[$this->eva[$id]['status']] ?? [], true), 'Only permitted EVA transitions');
         check($body['status'] !== 12 || ! empty($body['tracking_number']), 'Status 12 carries TTN');
@@ -189,7 +210,7 @@ final class Fixture {
         if (isset($body['tracking_number'])) { $this->eva[$id]['tracking_number'] = $body['tracking_number']; }
         return ['success' => true, 'data' => $this->eva[$id]];
     }
-    public function crm(string $method, string $path, ?array $body = null): array {
+    public function crm(string $method, string $path, ?array $body = null, ?callable $beforeDispatch = null): array {
         if ($method === 'GET' && str_starts_with($path, '/offers?')) {
             return ['data' => str_contains($path, '8682397030758') ? [['sku' => '8682397030758', 'product' => ['name' => 'Repair Cream']]] : []];
         }
@@ -203,6 +224,7 @@ final class Fixture {
         }
         if ($method === 'GET') { preg_match('#^/order/(\d+)#', $path, $m); return $this->crm[(int) $m[1]]; }
         if ($this->beforeWrite) { ($this->beforeWrite)($this); }
+        if ($beforeDispatch !== null) { $beforeDispatch(); }
         $this->writes[] = ['crm', $method, $path, $body];
         if ($method === 'POST') {
             $id = $this->nextId++;
@@ -393,14 +415,14 @@ $f->eva['8-race'] = eva('8-race');
 $wrapped = new class($f) {
     private int $reads = 0;
     public function __construct(private Fixture $f) {}
-    public function eva($method, $path, $body = null) {
+    public function eva($method, $path, $body = null, ?callable $beforeDispatch = null) {
         if ($method === 'GET' && $path === '/orders/8-race' && ++$this->reads === 2) {
             $this->f->eva['8-race']['status'] = 5;
             $this->f->eva['8-race']['tracking_number'] = '20450000000008';
         }
-        return $this->f->eva($method, $path, $body);
+        return $this->f->eva($method, $path, $body, $beforeDispatch);
     }
-    public function crm($method, $path, $body = null) { return $this->f->crm($method, $path, $body); }
+    public function crm($method, $path, $body = null, ?callable $beforeDispatch = null) { return $this->f->crm($method, $path, $body, $beforeDispatch); }
 };
 $report = $s->sync($wrapped, false);
 check($report['orders'][0]['action'] === 'review' && $f->writes === [], 'Fresh-to-shipped race holds before POST');
@@ -412,8 +434,8 @@ foreach (['metadata', 'financial', 'recipient', 'sku'] as $change) {
     $readDrift = new class($f, $change) {
         private int $reads = 0;
         public function __construct(private Fixture $f, private string $change) {}
-        public function eva($method, $path, $body = null) {
-            $result = $this->f->eva($method, $path, $body);
+        public function eva($method, $path, $body = null, ?callable $beforeDispatch = null) {
+            $result = $this->f->eva($method, $path, $body, $beforeDispatch);
             if ($method !== 'GET' || $path !== '/orders/8-drift' || ++$this->reads !== 2) { return $result; }
             $row = &$result['data'];
             switch ($this->change) {
@@ -435,7 +457,7 @@ foreach (['metadata', 'financial', 'recipient', 'sku'] as $change) {
             }
             return $result;
         }
-        public function crm($method, $path, $body = null) { return $this->f->crm($method, $path, $body); }
+        public function crm($method, $path, $body = null, ?callable $beforeDispatch = null) { return $this->f->crm($method, $path, $body, $beforeDispatch); }
     };
     $report = $s->sync($readDrift, false);
     if ($change === 'metadata') {
@@ -593,11 +615,11 @@ $fixture = $f;
 $wrapped = new class($fixture) {
     private int $reads = 0;
     public function __construct(private Fixture $f) {}
-    public function eva($m, $p, $b = null) { return $this->f->eva($m, $p, $b); }
-    public function crm($m, $p, $b = null) {
+    public function eva($m, $p, $b = null, ?callable $beforeDispatch = null) { return $this->f->eva($m, $p, $b, $beforeDispatch); }
+    public function crm($m, $p, $b = null, ?callable $beforeDispatch = null) {
         // The second read of the order (fresh read before write) sees a manager cancellation.
         if ($m === 'GET' && str_starts_with($p, '/order/') && ++$this->reads === 2) { $this->f->crm[(int) substr($p, 7)]['status_id'] = 19; }
-        return $this->f->crm($m, $p, $b);
+        return $this->f->crm($m, $p, $b, $beforeDispatch);
     }
 };
 $before = $writes($f);
@@ -629,19 +651,23 @@ check(count($f->writes) === 1 && $f->writes[0][2] === '/order/40/payment/540', '
 $s->sync($f, false);
 check(count($f->writes) === 1, 'Payment-control retry is idempotent');
 $wrongNameClient = new class {
-    public function crm($method, $path, $body = null) {
+    public function crm($method, $path, $body = null, ?callable $beforeDispatch = null) {
         $order = ['id' => 100, 'source_id' => 9, 'source_uuid' => '8-1', 'grand_total' => 615.0, 'ordered_at' => '2026-10-20 08:00:00',
             'products' => [['sku' => '8682397030758', 'name' => 'Repair Cream', 'quantity' => 1, 'price' => 615.0]]];
-        if ($method === 'POST') { return ['id' => 100]; }
+        if ($method === 'POST') { if ($beforeDispatch !== null) $beforeDispatch(); return ['id' => 100]; }
         return str_starts_with($path, '/order?') ? ['data' => [$order], 'last_page' => 1] : $order;
     }
 };
 $create = new ReflectionMethod(Maruderm_Eva_Order_Synchronizer::class, 'create');
 try {
     $createState = ['creation_reviews' => []];
-    $create->invokeArgs(new Maruderm_Eva_Order_Synchronizer(), [$wrongNameClient, Maruderm_Eva_Order_Mapper::payload(eva(), $offers), &$createState]);
+    $reflectSync = new Maruderm_Eva_Order_Synchronizer();
+    (new ReflectionMethod(Maruderm_Eva_Order_Synchronizer::class,'acquireLease'))->invoke($reflectSync);
+    (new ReflectionProperty(Maruderm_Eva_Order_Synchronizer::class,'deadline'))->setValue($reflectSync,microtime(true)+170);
+    (new ReflectionProperty(Maruderm_Eva_Order_Synchronizer::class,'monotonicDeadline'))->setValue($reflectSync,hrtime(true)/1e9+170);
+    $create->invokeArgs($reflectSync, [$wrongNameClient, Maruderm_Eva_Order_Mapper::payload(eva(), $offers), &$createState]);
     check(false, 'English name in CRM read-back must be reported');
-} catch (RuntimeException $e) { check(str_contains($e->getMessage(), 'розбіжностями'), 'Read-back detects name mismatch despite correct SKU and total'); }
+} catch (RuntimeException $e) { check(str_contains($e->getMessage(), 'розбіжностями'), 'Read-back detects name mismatch despite correct SKU and total'); } finally { (new ReflectionMethod(Maruderm_Eva_Order_Synchronizer::class,'releaseLease'))->invoke($reflectSync); }
 
 // Discovery completeness: test the actual synchronizer against the observed
 // data/pagination.count envelope without assuming stable provider ordering.
@@ -654,7 +680,7 @@ final class PaginatedEvaFixture
     public string $fault = '';
     public array $offsets = [];
     public function __construct(public Fixture $inner) {}
-    public function eva($method, $path, $body = null): array
+    public function eva($method, $path, $body = null, ?callable $beforeDispatch = null): array
     {
         if ($method === 'GET' && str_starts_with($path, '/orders?')) {
             parse_str((string) parse_url($path, PHP_URL_QUERY), $query);
@@ -684,9 +710,9 @@ final class PaginatedEvaFixture
                 (new ReflectionProperty(Maruderm_Eva_Order_Synchronizer::class, 'deadline'))->setValue($this->synchronizer, microtime(true) - 1);
             }
         }
-        return $this->inner->eva($method, $path, $body);
+        return $this->inner->eva($method, $path, $body, $beforeDispatch);
     }
-    public function crm($method, $path, $body = null): array { return $this->inner->crm($method, $path, $body); }
+    public function crm($method, $path, $body = null, ?callable $beforeDispatch = null): array { return $this->inner->crm($method, $path, $body, $beforeDispatch); }
 }
 function paginatedFixture(int $count, bool $sameTimestamp = false, bool $descending = false): array
 {
@@ -832,16 +858,17 @@ final class CreateReadbackFixture
     public int $attempts = 0;
     public array $readbacks = [];
     public function __construct(public Fixture $inner) {}
-    public function eva($m,$p,$b=null): array { return $this->inner->eva($m,$p,$b); }
-    public function crm($m,$p,$b=null): array
+    public function eva($m,$p,$b=null, ?callable $beforeDispatch = null): array { return $this->inner->eva($m,$p,$b, $beforeDispatch); }
+    public function crm($m,$p,$b=null, ?callable $beforeDispatch = null): array
     {
         if ($m === 'POST' && $p === '/order') {
+            if ($beforeDispatch !== null) { $beforeDispatch(); }
             $this->attempts++;
             $review = get_option(Maruderm_Eva_Order_Synchronizer::STATE,[])['creation_reviews'][$b['source_uuid']] ?? null;
             check(is_array($review) && ($review['expected']['source_uuid'] ?? null) === $b['source_uuid'],
                 'Intent evidence is durably stored before synthetic POST');
             if ($this->postFault === 'lost_before_response') { throw new RuntimeException('Fixture unknown POST outcome'); }
-            $r = $this->inner->crm($m,$p,$b);
+            $r = $this->inner->crm($m,$p,$b, $beforeDispatch);
             if ($this->postFault === 'missing_uuid_after_create') { $this->inner->crm[$r['id']]['source_uuid'] = null; }
             if ($this->postFault === 'lost_after_create') { throw new RuntimeException('Fixture created then response lost'); }
             if ($this->postFault === 'invalid_id') { return ['id'=>true]; }
@@ -868,7 +895,7 @@ final class CreateReadbackFixture
                 };
             }
         }
-        $r = $this->inner->crm($m,$p,$b);
+        $r = $this->inner->crm($m,$p,$b, $beforeDispatch);
         if ($m !== 'GET' || ! str_contains($p,'?include=products.offer')) { return $r; }
         $this->readbacks[] = $p;
         switch ($this->readbackFault) {
@@ -1067,5 +1094,96 @@ $r=$s->sync($f,false);
 check(!isset(get_option(Maruderm_Eva_Order_Synchronizer::LINKS,[])[$b])
     && isset(get_option($stateKey)['import_holds'][$a],get_option($stateKey)['import_holds'][$b]) && $f->writes===[],
     'Exact UUID lookup conflicting with an existing local claim is quarantined, not double-linked');
+
+
+// Deadline/lease dispatch barriers: all in-memory, no real HTTP / WordPress.
+$lockKey='maruderm_eva_order_sync_lock';
+$clock = new ReflectionProperty(Maruderm_Eva_Order_Synchronizer::class,'deadline');
+$mono = new ReflectionProperty(Maruderm_Eva_Order_Synchronizer::class,'monotonicDeadline');
+$successor=['owner'=>'successor','expires'=>time()+240];
+[$f,$s]=fresh();
+$f->eva['8-fixture-deadline']=eva('8-fixture-deadline');
+$GLOBALS['options'][$lockKey]=$successor;
+try { $s->sync($f,false); check(false,'Active lease must block competing runner'); }
+catch (RuntimeException $e) { check($f->writes===[] && $f->evaDetailReads===[] && get_option($lockKey)===$successor,'Active lease not overwritten or released'); }
+$r=$s->sync($f,true);
+check($r['preview'] && $f->writes===[] && get_option($lockKey)===$successor,'Preview is read-only without acquiring a competing lease');
+[$f,$s]=fresh();
+$f->eva['8-fixture-lease-race']=eva('8-fixture-lease-race');
+$GLOBALS['fixture_before_lock_insert']=function()use($lockKey,$successor){$GLOBALS['options'][$lockKey]=$successor;};
+try { $s->sync($f,false); check(false,'Competing insert must block'); }
+catch (RuntimeException $e) { check(get_option($lockKey)===$successor && $f->writes===[],'Atomic unique insert cannot overwrite a contender'); }
+unset($GLOBALS['fixture_before_lock_insert']);
+[$f,$s]=fresh();
+$GLOBALS['options'][$lockKey]=['owner'=>'stale','expires'=>time()-5];
+$f->eva['8-fixture-expired-lease']=eva('8-fixture-expired-lease');
+$r=$s->sync($f,false);
+check(count($f->writes)===1 && get_option($lockKey)===false,'Expired lease removed by exact comparison and valid successor creates once');
+$s->sync($f,false);
+check(count($f->writes)===1,'Valid successor rerun is idempotent');
+[$f,$s]=fresh();
+$id='8-fixture-before-intent';$f->eva[$id]=eva($id);
+$client=new class($f,$s,$id) {
+    private int $reads=0;
+    public function __construct(private Fixture $inner,private Maruderm_Eva_Order_Synchronizer $sync,private string $id) {}
+    public function eva($m,$p,$b=null,?callable $beforeDispatch=null) {
+        $r=$this->inner->eva($m,$p,$b,$beforeDispatch);
+        if ($m==='GET' && $p==='/orders/'.$this->id && ++$this->reads===2) {
+            (new ReflectionProperty(Maruderm_Eva_Order_Synchronizer::class,'deadline'))->setValue($this->sync,microtime(true)-1);
+        }
+        return $r;
+    }
+    public function crm($m,$p,$b=null,?callable $beforeDispatch=null) {return $this->inner->crm($m,$p,$b,$beforeDispatch);}
+};
+$r=$s->sync($client,false);
+check($r['budget_exhausted'] && $f->writes===[] && isset(get_option($stateKey)['retry'][$id]) && empty(get_option($stateKey)['creation_reviews']),
+    'Deadline expired during final EVA read: no intent or POST, durable retry');
+$s->sync($f,false);
+check(count($f->writes)===1 && isset(get_option(Maruderm_Eva_Order_Synchronizer::LINKS)[$id]),'Known no-dispatch retry creates once on fresh run');
+foreach(['wall','monotonic','reserve'] as $kind) {
+    [$f,$s]=fresh();
+    $id='8-fixture-dispatch-'.$kind;$f->eva[$id]=eva($id);
+    $f->beforeWrite=function()use($s,$kind,$clock,$mono){
+        if($kind==='monotonic'){$mono->setValue($s,hrtime(true)/1e9-1);}
+        else {$clock->setValue($s,microtime(true)+($kind==='reserve'?5:-1));}
+    };
+    $r=$s->sync($f,false);
+    check($f->writes===[] && isset(get_option($stateKey)['creation_reviews'][$id]) && $r['creation_review_pending'],
+        "Final dispatch barrier rejects $kind deadline with durable original intent");
+    $f->beforeWrite=null;$s->sync($f,false);
+    check($f->writes===[] && isset(get_option($stateKey)['creation_reviews'][$id]),'Durable intent with absent remote evidence remains read-only, no blind POST');
+}
+[$f,$s]=fresh();
+$id='8-fixture-after-intent';$f->eva[$id]=eva($id);
+$GLOBALS['fixture_after_option_write']=function($name,$value)use($stateKey,$id,$clock,$s){if($name===$stateKey && isset($value['creation_reviews'][$id])){$clock->setValue($s,microtime(true)-1);}};
+$r=$s->sync($f,false);
+unset($GLOBALS['fixture_after_option_write']);
+check($f->writes===[] && isset(get_option($stateKey)['creation_reviews'][$id]) && $r['budget_exhausted'],'Deadline elapsed during verified intent save blocks before transport');
+[$f,$s]=fresh();
+$id='8-fixture-new-owner';$f->eva[$id]=eva($id);
+$sentinel=['successor'=>'preserve'];
+$f->beforeWrite=function()use($lockKey,$successor,$stateKey,$sentinel){
+    $GLOBALS['options'][$lockKey]=$successor;
+    $GLOBALS['options'][$stateKey]=$sentinel;
+};
+try { $s->sync($f,false); check(false,'Lease loss must terminate old writer'); }
+catch(RuntimeException $e){check($f->writes===[] && get_option($lockKey)===$successor && get_option($stateKey)===$sentinel,'No POST, stale-owner state overwrite, or successor unlock after lease loss');}
+[$f,$s]=fresh();
+$id='8-fixture-db-loss';$f->eva[$id]=eva($id);
+$f->beforeWrite=function(){ $GLOBALS['fixture_lock_db_missing']=true; };
+try { $s->sync($f,false); check(false,'Missing DB lease evidence must terminate writer'); }
+catch(RuntimeException $e){check($f->writes===[] && isset(get_option($stateKey)['creation_reviews'][$id]),'Direct DB lease missing blocks despite still-present cached option and keeps intent');}
+unset($GLOBALS['fixture_lock_db_missing']);
+
+// Exercise actual client's final dispatch callback through a synthetic HTTP sink.
+function get_transient($name){return false;}
+function wp_remote_request($url,$args){$GLOBALS['fixture_transport'][]=$args['method'];return ['synthetic'=>true];}
+$GLOBALS['fixture_transport']=[];
+$transport=new Maruderm_Eva_Order_Client();
+$request=new ReflectionMethod(Maruderm_Eva_Order_Client::class,'request');
+try{$request->invoke($transport,'POST','https://example.invalid','',[],function(){throw new RuntimeException('synthetic final dispatch veto');});check(false,'Transport must honor final callback');}
+catch(RuntimeException $e){check($GLOBALS['fixture_transport']===[] && $e->getMessage()==='synthetic final dispatch veto','Actual client final callback prevents synthetic HTTP dispatch');}
+$result=$request->invoke($transport,'POST','https://example.invalid','',[],function(){});
+check($GLOBALS['fixture_transport']===['POST'] && $result===['synthetic'=>true],'Actual client passes exactly one request when final callback accepts');
 
 echo "EVA order sync: {$checks} checks passed\n";

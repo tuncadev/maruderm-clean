@@ -24,24 +24,24 @@ final class Maruderm_Eva_Order_Client
         }
     }
 
-    public function crm(string $method, string $path, ?array $body = null): array
+    public function crm(string $method, string $path, ?array $body = null, ?callable $beforeDispatch = null): array
     {
         $settings = get_option('woocommerce_integration-keycrm_settings', []);
         $token = trim((string) ($settings['api_key'] ?? ''));
         if ($token === '') { throw new RuntimeException('Відсутній ключ KeyCRM'); }
-        return $this->request($method, 'https://openapi.keycrm.app/v1' . $path, $token, $body);
+        return $this->request($method, 'https://openapi.keycrm.app/v1' . $path, $token, $body, $beforeDispatch);
     }
 
     /** EVA wraps every payload in {success, message, data, pagination}; return the envelope. */
-    public function eva(string $method, string $path, ?array $body = null): array
+    public function eva(string $method, string $path, ?array $body = null, ?callable $beforeDispatch = null): array
     {
         $token = (string) get_transient(self::ACCESS);
         if ($token === '') { $token = $this->authenticate(); }
         try {
-            $response = $this->request($method, self::EVA_BASE . $path, $token, $body);
+            $response = $this->request($method, self::EVA_BASE . $path, $token, $body, $beforeDispatch);
         } catch (RuntimeException $e) {
             if ($e->getCode() !== 401) { throw $e; }
-            $response = $this->request($method, self::EVA_BASE . $path, $this->authenticate(), $body);
+            $response = $this->request($method, self::EVA_BASE . $path, $this->authenticate(), $body, $beforeDispatch);
         }
         if (($response['success'] ?? false) !== true || ! array_key_exists('data', $response)) {
             throw new RuntimeException('Некоректна відповідь EVA');
@@ -82,7 +82,7 @@ final class Maruderm_Eva_Order_Client
         return trim((string) ($value === false ? ($this->env[$key] ?? '') : $value));
     }
 
-    private function request(string $method, string $url, string $token, ?array $body = null): array
+    private function request(string $method, string $url, string $token, ?array $body = null, ?callable $beforeDispatch = null): array
     {
         if (get_transient(self::BACKOFF)) {
             throw new RuntimeException('API HTTP 429: очікування перед повторною перевіркою', 429);
@@ -97,6 +97,7 @@ final class Maruderm_Eva_Order_Client
             $args['headers']['Content-Type'] = 'application/json';
             $args['body'] = wp_json_encode($body);
         }
+        if ($beforeDispatch !== null) { $beforeDispatch(); }
         $response = wp_remote_request($url, $args);
         if (is_wp_error($response)) { throw new RuntimeException('Помилка з’єднання з API'); }
         $code = (int) wp_remote_retrieve_response_code($response);

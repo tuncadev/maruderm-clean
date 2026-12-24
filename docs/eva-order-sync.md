@@ -152,6 +152,36 @@ of the bounded source-wide manual search separately before rollout; this guard d
 concurrent or not-yet-visible remote record cannot exist. Complete discovery can still advance independently
 because the unresolved ID is durably owned by its separate review queue.
 
+### Final dispatch and ownership guard
+
+Write runs acquire an owner-specific, 240-second option-row lease by exclusive insert
+under the unique option name. WordPress add_option is not used for acquisition:
+its duplicate-key update can replace a competing writer. Expired leases are removed
+only by matching their existing serialized value. The owner is verified against the
+actual DB row, not an object-cache read, before running work, persisting state,
+and dispatching order writes. Preview does not take or mutate the lease.
+
+The 170-second run budget uses wall and monotonic clocks, with a 20-second reserve
+for the configured HTTP timeout. The importer checks both clocks and exact lease
+identity before recording creation intent, after verified intent persistence, and
+again in the client immediately before the HTTP request (after rate limiting and
+request construction). The same callback checks reconciliation status and payment
+writes, including a second EVA transport attempt after authentication. An expired
+deadline before intent leaves durable retry ownership; if intent was already
+persisted, a stopped dispatch retains the original immutable review and does not
+blindly POST on a later absence. A missing/replaced DB lease blocks the former
+owner's next state save and prevents releasing its successor's lock.
+
+These checks are cooperative guards, not an atomic distributed transaction.
+There is still a theoretical process pause between a DB check and a local option
+write or external HTTP dispatch, and no provider-confirmed fencing/idempotency
+token or guarantee that the configured HTTP timeout bounds remote completion.
+The actual host DB unique key/primary-read and persistent-cache behavior, lease
+expiry under suspended/competing workers, and provider-side write/idempotency
+semantics must be verified in isolated staging. Do not infer that an unobserved
+remote action did not occur. A review with persisted intent requires verified
+readback or explicit operator resolution.
+
 ### Remaining release blockers
 
 This candidate does not prove historical imports or source mapping are correct: original evidence
@@ -160,9 +190,9 @@ expectation from changed source data or retrospectively adjust their payment or 
 documented actual KeyCRM lookup/readback fields and currency semantics against authorized sanitized
 read-only evidence before rollout, including any source mapping anomalies. The initial native
 KeyCRM New-order automations may fire on a POST even if subsequent verification fails; this
-review does not prevent or undo that initial effect. The deadline/lock must also be checked
-immediately before a potentially side-effecting POST, including after offer resolution and final
-source read. Stable EVA provider continuation remains unverified and overflowing discovery blocks.
+review does not prevent or undo that initial effect. The new deadline/lease guards and
+their mocked regression cases require independent review and the staging checks above before
+release. Stable EVA provider continuation remains unverified and overflowing discovery blocks.
 No live rollout, historical replay or order/payment/shipment actions are authorized by an offline test result.
 
 The existing WooCommerce Orders admin notice (capability `manage_woocommerce`) shows the local count of
