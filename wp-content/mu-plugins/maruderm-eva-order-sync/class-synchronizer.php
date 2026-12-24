@@ -36,9 +36,10 @@ final class Maruderm_Eva_Order_Synchronizer
 
     public function run(): void
     {
-        if (! get_option(self::ENABLED, false)) { return; }
-        if (! $this->acquireLease()) { return; }
+        if ($this->lease !== null) { return; }
         try {
+            if (! get_option(self::ENABLED, false)) { return; }
+            if (! $this->acquireLease()) { return; }
             $report = $this->syncLocked(new Maruderm_Eva_Order_Client(), false);
             $state = $this->readStateOption(self::STATE);
             foreach ($report['orders'] as $row) {
@@ -52,23 +53,40 @@ final class Maruderm_Eva_Order_Synchronizer
             $state['last_run'] = $report;
             $this->persistPending($state);
         } catch (Throwable $e) {
-            // A former owner must not overwrite the successor's state.
-            if ($this->ownsLease()) {
-                $state = $this->readStateOption(self::STATE);
-                $state['error'] = $e->getMessage();
-                $this->persistPending($state);
+            // This is one callback in a shared cron hook. Preflight failures,
+            // state reporting failures and cleanup failures must not stop peers.
+            $this->logRunFailure($e);
+            try {
+                // A former owner must not overwrite the successor's state.
+                if ($this->ownsLease()) {
+                    $state = $this->readStateOption(self::STATE);
+                    $state['error'] = $e->getMessage();
+                    $this->persistPending($state);
+                }
+            } catch (Throwable $stateError) {
+                $this->logRunFailure($stateError);
             }
-            wc_get_logger()->error($e->getMessage(), ['source' => self::LOG]);
-        } finally { $this->releaseLease(); }
+        } finally {
+            try { $this->releaseLease(); }
+            catch (Throwable $releaseError) { $this->logRunFailure($releaseError); }
+        }
+    }
+
+    private function logRunFailure(Throwable $error): void
+    {
+        try { wc_get_logger()->error($error->getMessage(), ['source' => self::LOG]); }
+        catch (Throwable $logError) { error_log('EVA order sync: blocked; WooCommerce logger unavailable'); }
     }
 
     /** Preview performs reads only. Writes are followed by read-back; failed writes are never retried in the same run. */
     public function sync(object $client, bool $preview = true): array
     {
         if ($preview) { return $this->syncLocked($client, true); }
-        if (! $this->acquireLease()) { throw new RuntimeException('EVA: синхронізація вже виконується'); }
-        try { return $this->syncLocked($client, false); }
-        finally { $this->releaseLease(); }
+        if ($this->lease !== null) { throw new RuntimeException('EVA: синхронізація вже виконується'); }
+        try {
+            if (! $this->acquireLease()) { throw new RuntimeException('EVA: синхронізація вже виконується'); }
+            return $this->syncLocked($client, false);
+        } finally { $this->releaseLease(); }
     }
 
     private function syncLocked(object $client, bool $preview): array
@@ -760,13 +778,18 @@ final class Maruderm_Eva_Order_Synchronizer
         if ($this->lease !== null) { return false; }
         global $wpdb;
         $this->assertFencedStore();
-        $lock = ['owner' => wp_generate_uuid4(), 'expires' => time() + 240];
+        $dbNow = $wpdb->get_var("SELECT UNIX_TIMESTAMP()");
+        if (! empty($wpdb->last_error) || (! is_string($dbNow) && ! is_int($dbNow)) || ! ctype_digit((string) $dbNow)
+            || (int) $dbNow <= 0 || (int) $dbNow > PHP_INT_MAX - 240) {
+            throw new RuntimeException('EVA: не вдалося перевірити час сховища');
+        }
+        $lock = ['owner' => wp_generate_uuid4(), 'expires' => (int) $dbNow + 240];
         $raw = $this->leaseValue();
         if ($raw !== null) {
             $old = @unserialize($raw, ['allowed_classes' => false]);
             if (is_array($old) && is_string($old['owner'] ?? null) && is_int($old['expires'] ?? null)
-                && $old['expires'] < time() && hash_equals($raw, maybe_serialize($old))) {
-                $this->unlock($old);
+                && $old['expires'] > 0 && hash_equals($raw, maybe_serialize($old))) {
+                $this->expireLease($old);
             }
         }
         // WP add_option uses an ON DUPLICATE KEY UPDATE; contention must
@@ -939,12 +962,24 @@ final class Maruderm_Eva_Order_Synchronizer
         echo '</ul></div>';
     }
 
+    /** Only the database can determine whether a different owner's lease has expired. */
+    private function expireLease(array $lock): void
+    {
+        global $wpdb;
+        $removed = $wpdb->query($wpdb->prepare(
+            "DELETE FROM {$wpdb->options} WHERE option_name = %s AND BINARY option_value = BINARY %s AND UNIX_TIMESTAMP() >= %d",
+            self::LOCK, maybe_serialize($lock), $lock['expires']));
+        if ($removed === false) { throw new RuntimeException('EVA: не вдалося перевірити прострочене право'); }
+        if ($removed === 1) { wp_cache_delete(self::LOCK, 'options'); }
+    }
+
     private function unlock(array $lock): void
     {
         global $wpdb;
         $removed = $wpdb->query($wpdb->prepare(
             "DELETE FROM {$wpdb->options} WHERE option_name = %s AND BINARY option_value = BINARY %s",
             self::LOCK, maybe_serialize($lock)));
+        if ($removed === false) { throw new RuntimeException('EVA: не вдалося звільнити право синхронізації'); }
         if ($removed === 1) {
             wp_cache_delete(self::LOCK, 'options');
         }

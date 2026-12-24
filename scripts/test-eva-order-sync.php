@@ -49,6 +49,10 @@ $GLOBALS['wpdb'] = new class { public $options = 'wp_options'; public $last_erro
         [$name,$value]=$args;
         if (str_starts_with($sql,'DELETE FROM')) {
             if(!str_contains($sql,'BINARY option_value = BINARY %s')) {throw new LogicException('Lease release must be byte-exact');}
+            if(!empty($GLOBALS['fixture_fail_delete'])) return false;
+            if(str_contains($sql,'UNIX_TIMESTAMP() >= %d')){
+                if(($GLOBALS['fixture_db_time']??time())<$args[2]) return 0;
+            }
             return $this->delete('', ['option_name'=>$name,'option_value'=>$value]);
         }
         if (str_contains($sql,'INSERT IGNORE') && !str_contains($sql,'ON DUPLICATE KEY UPDATE')) {
@@ -76,6 +80,7 @@ $GLOBALS['wpdb'] = new class { public $options = 'wp_options'; public $last_erro
     public function suppress_errors($s) {return false;}
     public function get_var($params) {
         if (is_string($params)) {
+            if ($params==='SELECT UNIX_TIMESTAMP()') return array_key_exists('fixture_db_time',$GLOBALS)?$GLOBALS['fixture_db_time']:time();
             if ($params==='SELECT @@session.autocommit') return $GLOBALS['fixture_autocommit']??'1';
             if ($params==='SELECT @@session.in_transaction') return array_key_exists('fixture_in_transaction',$GLOBALS)?$GLOBALS['fixture_in_transaction']:'0';
             throw new LogicException('Unexpected query');
@@ -1295,5 +1300,62 @@ catch(RuntimeException $e){check($f->writes===[] && empty(get_option($stateKey)[
 unset($GLOBALS['fixture_fail_review_write']);
 $s->sync($f,false);
 check(count($f->writes)===1,'Safe retry after failed intent SQL creates once');
+
+
+// DB-clock expiry is evaluated in the atomic stale-takeover DELETE, not by the
+// caller's wall clock. Release of this runner's own token remains separate.
+[$f,$s]=fresh();
+$id='8-fixture-fast-php-clock';$f->eva[$id]=eva($id);
+$old=['owner'=>'db-still-active','expires'=>time()-5];
+$GLOBALS['options'][$lockKey]=$old;
+$GLOBALS['fixture_db_time']=time()-60;
+try{$s->sync($f,false);check(false,'PHP clock ahead cannot steal active DB lease');}
+catch(RuntimeException $e){check(get_option($lockKey)===$old && $f->writes===[] && $f->evaDetailReads===[],'Fast PHP clock: authoritative DB clock protects current owner');}
+unset($GLOBALS['fixture_db_time']);
+[$f,$s]=fresh();
+$id='8-fixture-slow-php-clock';$f->eva[$id]=eva($id);
+$GLOBALS['options'][$lockKey]=['owner'=>'db-expired','expires'=>time()+30];
+$GLOBALS['fixture_db_time']=time()+60;
+$f->beforeWrite=function()use($lockKey){
+    $lock=get_option($lockKey);
+    check($lock['owner']!=='db-expired' && $lock['expires']===$GLOBALS['fixture_db_time']+240,'Successor lease expiry is derived from DB clock');
+};
+$r=$s->sync($f,false);
+check(count($f->writes)===1 && get_option($lockKey)===false,'Slow PHP clock: expired DB lease taken over and own token released');
+unset($GLOBALS['fixture_db_time']);
+[$f,$s]=fresh();
+$GLOBALS['options'][$lockKey]=['owner'=>'boundary','expires'=>time()];
+$GLOBALS['fixture_db_time']=$GLOBALS['options'][$lockKey]['expires'];
+$f->eva['8-fixture-db-boundary']=eva('8-fixture-db-boundary');
+$s->sync($f,false);
+check(count($f->writes)===1 && get_option($lockKey)===false,'Equality boundary: DB expiry is inclusive and successor is valid');
+unset($GLOBALS['fixture_db_time']);
+
+// Cron callback must return cleanly even when preflight/read/write/cleanup fail;
+// the next callback in the same simulated hook runs, and no real client HTTP
+// is permitted by the fixture. No state changes if lease was never acquired.
+foreach(['fixture_engine'=>'MyISAM','fixture_autocommit'=>'0','fixture_in_transaction'=>null,'fixture_db_time'=>null] as $key=>$value){
+    [$f,$s]=fresh();
+    $GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::ENABLED]=true;
+    $sentinel=['checked_at'=>'last-verified','creation_reviews'=>[]];
+    $GLOBALS['options'][$stateKey]=$sentinel;
+    $GLOBALS[$key]=$value;
+    $GLOBALS['logs']=[];$GLOBALS['fixture_transport']=[];
+    $s->run();$peerRan=true;
+    check($peerRan && count($GLOBALS['logs'])===1 && $GLOBALS['logs'][0][0]==='error'
+        && get_option($stateKey)===$sentinel && get_option($lockKey)===false && $GLOBALS['fixture_transport']===[],
+        'Unsupported/unknown preflight is logged without disrupting peer hook or changing state');
+    unset($GLOBALS[$key]);
+}
+[$f,$s]=fresh();
+$GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::ENABLED]=true;
+unset($GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::SINCE]);
+$GLOBALS['fixture_fail_state_write']=true;
+$GLOBALS['fixture_fail_delete']=true;
+$GLOBALS['logs']=[];$GLOBALS['fixture_transport']=[];
+$s->run();$peerRan=true;
+check($peerRan && count($GLOBALS['logs'])===3 && $GLOBALS['fixture_transport']===[],
+    'Initial run error, state-report failure and cleanup failure are independently logged; peer hook continues');
+unset($GLOBALS['fixture_fail_state_write'],$GLOBALS['fixture_fail_delete']);
 
 echo "EVA order sync: {$checks} checks passed\n";

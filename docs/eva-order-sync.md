@@ -157,8 +157,15 @@ because the unresolved ID is durably owned by its separate review queue.
 Write runs acquire an owner-specific, 240-second option-row lease by exclusive insert
 under the unique option name. WordPress add_option is not used for acquisition:
 its duplicate-key update can replace a competing writer. Lease release and stale
-takeover compare the exact serialized bytes. The owner is verified against the
-actual DB row and DB clock, not object-cache reads. Preview does not mutate the lease.
+takeover compare the exact serialized bytes. Only stale takeover has the atomic
+DB-clock expiry predicate (UNIX_TIMESTAMP() >= recorded expiry), so a faster PHP
+clock cannot remove a still-valid DB lease. New lease expiry derives from DB time;
+owner-only release uses the exact acquired token. The owner is verified against
+the actual DB row and DB clock, not object-cache reads. Preview does not mutate
+the lease. The scheduler catches storage/preflight failure, records an error in
+the WooCommerce log, and returns without changing state if no lease was acquired.
+State-reporting or release errors are separately contained so other callbacks on
+the shared cron hook continue; a failed release remains subject to DB-clock expiry.
 
 The 170-second run budget uses wall and monotonic clocks, with a 20-second reserve
 for the configured HTTP timeout and lease expiry. The importer checks before
@@ -190,7 +197,8 @@ capability. DB and PHP clock behavior must be validated together.
 
 The PHP fixture models the exact review interleaving (former writer pauses after
 the precheck; successor acquires lease and commits newer state/links; former
-statement resumes), stale cache and statement failure. It proves the expected
+statement resumes), stale cache and statement failure, PHP/DB clock skew and
+expiry boundary, and shared cron callback failure containment. It proves the expected
 control flow, **not** InnoDB locking/isolation semantics. The disposable private
 Unix-socket MySQL initialization was blocked by host permission (errno 13);
 no real SQL engine test ran. Before release run these acceptance tests against a
