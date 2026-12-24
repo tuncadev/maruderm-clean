@@ -371,6 +371,9 @@ final class Maruderm_Eva_Order_Synchronizer
                 if ($offset === 0) { throw $e; }
                 return $result(false, 'provider_interrupted', true);
             }
+            // Trust only the collecting process's clock at response receipt. Provider
+            // clock skew tolerance is not documented, so none is silently inferred.
+            $collectedAt = microtime(true);
             $rows = $page['data'] ?? null;
             $rawCount = $page['pagination']['count'] ?? null;
             $count = is_int($rawCount) || is_string($rawCount)
@@ -386,12 +389,9 @@ final class Maruderm_Eva_Order_Synchronizer
             foreach ($rows as $order) {
                 $id = is_array($order) && is_string($order['id'] ?? null) ? $order['id'] : '';
                 $instant = is_array($order) ? ($order['updated'] ?? null) : null;
-                $updated = false;
-                if (is_string($instant) && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/D', $instant)) {
-                    $parsed = date_parse($instant);
-                    if ($parsed['error_count'] === 0 && $parsed['warning_count'] === 0) { $updated = strtotime($instant); }
-                }
-                if ($id === '' || $updated === false || $updated <= 0 || isset($ids[$id]) || isset($pageIds[$id])) {
+                [$updated, $reason] = self::discoveryUpdateInstant($instant, $cursor, $collectedAt);
+                if ($updated === null) { return $result(false, $reason); }
+                if ($id === '' || isset($ids[$id]) || isset($pageIds[$id])) {
                     return $result(false, 'invalid_or_duplicate_row');
                 }
                 $pageIds[$id] = true;
@@ -404,6 +404,24 @@ final class Maruderm_Eva_Order_Synchronizer
             if (count($rows) < 100) { return $result(false, 'premature_end'); }
         }
         return $result(false, 'page_limit');
+    }
+
+    /** @return array{0: ?int, 1: string} Absolute source instant or sanitized failure reason. */
+    private static function discoveryUpdateInstant(mixed $instant, int $cursor, float $collectedAt): array
+    {
+        if (! is_string($instant) || ! preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/D', $instant)) {
+            return [null, 'invalid_or_duplicate_row'];
+        }
+        $parsed = date_parse($instant);
+        $updated = strtotime($instant);
+        if ($parsed['error_count'] !== 0 || $parsed['warning_count'] !== 0 || $updated === false || $updated <= 0) {
+            return [null, 'invalid_or_duplicate_row'];
+        }
+        // Keep fractional seconds for bound checks even though the stored cursor uses seconds.
+        $sourceInstant = $updated + (float) $parsed['fraction'];
+        if ($sourceInstant < $cursor) { return [null, 'updated_before_cursor']; }
+        if ($sourceInstant > $collectedAt) { return [null, 'future_updated_at']; }
+        return [$updated, ''];
     }
 
     private function crmBySourceUuid(object $client, string $evaId): ?array

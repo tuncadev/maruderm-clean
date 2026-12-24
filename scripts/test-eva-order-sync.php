@@ -668,6 +668,8 @@ final class PaginatedEvaFixture
             if ($this->fault === 'duplicate_id' && $offset > 0 && $rows !== []) { $page['data'][0] = ['id' => $ids[0], 'updated' => $this->inner->eva[$ids[0]]['updated']]; }
             if ($this->fault === 'invalid_timestamp' && $rows !== []) { $page['data'][0]['updated'] = null; }
             if ($this->fault === 'relative_timestamp' && $rows !== []) { $page['data'][0]['updated'] = 'tomorrow'; }
+            if ($this->fault === 'future_timestamp' && $rows !== []) { $page['data'][0]['updated'] = gmdate('c',time()+3600); }
+            if ($this->fault === 'before_cursor' && $rows !== []) { $page['data'][0]['updated'] = gmdate('c',strtotime($query['updated_from'])-1); }
             if ($this->fault === 'page_429' && $offset > 0) { throw new RuntimeException('Fixture listing interrupted', 429); }
             return $page;
         }
@@ -731,13 +733,30 @@ check(str_contains($notice,'Неповний пошук EVA') && str_contains($n
 $r = $s->sync($f,false);
 check(! $r['discovery_incomplete'] && $cleanRun->invoke(null,$r) && count($f->inner->evaDetailReads) === 1000,
     'Exactly 1,000 distinct rows and matching count are a complete positive control');
-foreach (['missing_count','malformed_data','short_page','changing_count','duplicate_id','invalid_timestamp','relative_timestamp','page_429'] as $fault) {
+// Trusted fixed response-receipt time, zero undocumented clock tolerance,
+// and an inclusive updated_from lower bound. Explicit offsets are respected.
+$instantCheck = new ReflectionMethod(Maruderm_Eva_Order_Synchronizer::class, 'discoveryUpdateInstant');
+$bound = strtotime('2026-10-20T08:00:00Z');
+check($instantCheck->invoke(null,'2026-10-20T08:00:00Z',$bound,$bound+0.5) === [$bound,''], 'Exact updated_from boundary accepted');
+check($instantCheck->invoke(null,'2026-10-20T10:00:00.500000+02:00',$bound,$bound+0.5) === [$bound,''], 'Exact collected-at fractional boundary accepted with explicit timezone');
+check($instantCheck->invoke(null,'2026-10-20T08:00:00.500001Z',$bound,$bound+0.5) === [null,'future_updated_at'], 'Even fractional future timestamp beyond receipt is incomplete');
+check($instantCheck->invoke(null,'2026-10-20T07:59:59.999999Z',$bound,$bound+0.5) === [null,'updated_before_cursor'], 'Timestamp before requested lower bound is incomplete');
+[$f,$s] = paginatedFixture(1);
+$boundary = time();
+$f->inner->eva['8-fixture-scan-0']['updated'] = gmdate('c',$boundary);
+$r = $s->sync($f,false);
+check(! $r['discovery_incomplete'] && get_option($stateKey)['eva_cursor'] === $boundary && $f->inner->writes === [], 'Actual scan accepts current-time source update and does not write cancelled fixture');
+foreach (['missing_count','malformed_data','short_page','changing_count','duplicate_id','invalid_timestamp','relative_timestamp','future_timestamp','before_cursor','page_429'] as $fault) {
     [$f,$s] = paginatedFixture(101);
     $f->fault = $fault;
     $r = $s->sync($f,false);
     check($r['discovery_incomplete'] && ! $cleanRun->invoke(null,$r)
         && ! isset(get_option($stateKey)['eva_cursor']) && $f->inner->evaDetailReads === [] && $f->inner->writes === [],
         'Malformed or interrupted discovery does not act or advance: '.$fault);
+    if ($fault === 'future_timestamp' || $fault === 'before_cursor') {
+        check($r['discovery_reason'] === ($fault === 'future_timestamp' ? 'future_updated_at' : 'updated_before_cursor'),
+            'Timestamp-bound failure reports precise sanitized reason');
+    }
     if (in_array($fault,['changing_count','duplicate_id','page_429'],true)) {
         check(count(get_option($stateKey)['collection_pending']) === 100,'Previously validated page remains pending: '.$fault);
     }

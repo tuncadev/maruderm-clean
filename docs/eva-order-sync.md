@@ -90,6 +90,10 @@ The importer keeps a committed `eva_cursor` separately from the `collection_pend
 `discovery_progress` diagnostic record. The observed EVA envelope uses `data` and `pagination.count`;
 missing/malformed counts or rows, changed counts, duplicate IDs, short pages before the reported total,
 later listing interruptions, budget exhaustion, or data beyond the ten-page cap are explicitly incomplete.
+Each absolute `updated` instant must be within the requested `updated_from` lower bound and the collecting
+process's response-receipt time (including fractional seconds). No undocumented clock-skew tolerance or
+timezone assumption is applied; a future or earlier-than-requested value blocks discovery and leaves the
+committed watermark unchanged.
 The diagnostic offset is **not** a resume token: stable ordering, fixed snapshots and an authoritative
 continuation contract have not been established. On incomplete discovery the importer retains validated
 IDs, keeps the old watermark, and performs no order import/reconciliation actions. Do not reset or
@@ -108,6 +112,17 @@ The report flags `discovery_incomplete` and `queue_incomplete`; neither may be m
 completed observer attempt. The operator notice shows a blocked discovery and aggregate pending count;
 historical verified timestamps retain their previous value. These safety controls were evaluated against
 offline fake clients, not a new production order or a live 1,001-row listing.
+
+### Remaining release blockers
+
+This is discovery safety work, not a complete end-to-end import repair. Before any live release, separately
+verify authoritative KeyCRM source-UUID lookup coverage (including pagination/ambiguous or missing results),
+verify exact post-create quantity/unit price/time and source identity, and keep uncertain creation in a
+durable unresolved verification state rather than linking on the next run without rechecking the original
+expectation. The existing SKU/name/total readback alone is insufficient. The deadline/lock must also be
+checked immediately before a potentially side-effecting POST, including after expensive offer resolution
+and the final source read. These pre-existing paths are not fixed by this discovery change. No live rollout,
+historical replay or order/payment/shipment actions are authorized by an offline test result.
 
 The existing WooCommerce Orders admin notice (capability `manage_woocommerce`) shows the local count of
 open import holds, the oldest hold age when known, the count of retries not already counted as holds, and the last
