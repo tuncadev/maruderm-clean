@@ -39,8 +39,8 @@ final class TxPort implements OwnedTransactionPort
         $this->calls[]='update';$this->before();if(($this->pending[$old->name]??null)!==$old)return 0;
         $this->pending[$old->name]=new LockedOption($old->name,$value,$autoload);$this->after();return 1;
     }
-    public function deleteExact(LockedOption $old):int{
-        $this->calls[]='delete';$this->before();if(($this->pending[$old->name]??null)!==$old)return 0;
+    public function deleteExact(LockedOption $old,?int $expireAt=null):int{
+        $this->calls[]='delete';$this->before();if(($this->pending[$old->name]??null)!==$old||($expireAt!==null&&$this->db->now<$expireAt))return 0;
         unset($this->pending[$old->name]);$this->after();return 1;
     }
     public function commit():void{

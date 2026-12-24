@@ -35,6 +35,7 @@ final class SyntheticNativeTransactionPort implements OwnedTransactionPort
                 ||!@$db->query('SET SESSION innodb_lock_wait_timeout='.$lockWait))throw new \RuntimeException('Synthetic setup refused');
             $this->db=$db;$this->id=(string)$db->thread_id;
             if(!$this->inspect()->valid()||$this->scalar('SELECT marker FROM synthetic_marker')!==$marker)throw new \RuntimeException('Synthetic run identity refused');
+            if($this->active())throw new \RuntimeException('Synthetic initial transaction state refused');
             if($this->scalar("SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='wp_options'")!=='InnoDB'
                 ||$this->scalar("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='wp_options' AND INDEX_NAME='option_name' AND NON_UNIQUE=0 AND COLUMN_NAME='option_name' AND SUB_PART IS NULL")!=='1'
                 ||$this->scalar("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='wp_options' AND INDEX_NAME='option_name'")!=='1')throw new \RuntimeException('Synthetic option index refused');
@@ -53,14 +54,29 @@ final class SyntheticNativeTransactionPort implements OwnedTransactionPort
     public function inspect():SessionEvidence
     {
         if($this->closed)throw new \RuntimeException('Synthetic port closed');
-        $q=@$this->db->query('SELECT @@server_uuid AS primary_id,DATABASE() AS schema_id,CONNECTION_ID() AS physical_id,@@session.autocommit AS auto_mode,@@session.transaction_isolation AS isolation_mode,@@session.character_set_connection AS charset_id,@@session.collation_connection AS collation_id,@@global.read_only AS ro,@@global.super_read_only AS sro,CURRENT_USER() AS account_id');
+        $q=@$this->db->query('SELECT @@server_uuid AS primary_id,DATABASE() AS schema_id,CONNECTION_ID() AS physical_id,@@session.autocommit AS auto_mode,@@session.transaction_isolation AS isolation_mode,@@session.character_set_client AS client_charset,@@session.character_set_connection AS charset_id,@@session.character_set_results AS result_charset,@@session.collation_connection AS collation_id,@@global.read_only AS ro,@@global.super_read_only AS sro,CURRENT_USER() AS account_id');
         if(!$q instanceof \mysqli_result||!is_array($r=$q->fetch_assoc())||$r['primary_id']!==$this->expectedUuid||$r['schema_id']!=='eva_synthetic'
             ||(string)$r['physical_id']!==$this->id||(string)$this->db->thread_id!==$this->id||(string)$r['auto_mode']!=='1'||$r['isolation_mode']!=='REPEATABLE-READ'
-            ||$r['charset_id']!=='utf8mb4'||$r['collation_id']!=='utf8mb4_unicode_ci'||(string)$r['ro']!=='0'||(string)$r['sro']!=='0'
+            ||$r['client_charset']!=='utf8mb4'||$r['charset_id']!=='utf8mb4'||$r['result_charset']!=='utf8mb4'||$r['collation_id']!=='utf8mb4_unicode_ci'||(string)$r['ro']!=='0'||(string)$r['sro']!=='0'
             ||$r['account_id']!=='eva_tx_fixture@localhost'||$this->scalar('SELECT marker FROM synthetic_marker')!==$this->marker)throw new \RuntimeException('Synthetic physical identity refused');
         return new SessionEvidence($r['primary_id'],$r['schema_id'],$this->id,true,true,true,true);
     }
-    public function active():bool{return $this->tx;}
+    /** Positive server-side transaction evidence from enabled instrumentation. */
+    public function active():bool
+    {
+        if($this->closed)throw new \RuntimeException('Synthetic port closed');
+        $this->assertPhysical();
+        if($this->scalar("SELECT ENABLED FROM performance_schema.setup_instruments WHERE NAME='transaction'")!=='YES'
+            ||$this->scalar("SELECT COUNT(*) FROM performance_schema.setup_consumers WHERE NAME IN ('global_instrumentation','thread_instrumentation','events_transactions_current') AND ENABLED='YES'")!=='3'
+            ||$this->scalar("SELECT INSTRUMENTED FROM performance_schema.threads WHERE PROCESSLIST_ID=CONNECTION_ID()")!=='YES')throw new \RuntimeException('Synthetic transaction instrumentation unavailable');
+        $row=$this->row("SELECT e.STATE,e.AUTOCOMMIT,e.END_EVENT_ID FROM performance_schema.events_transactions_current e JOIN performance_schema.threads t ON e.THREAD_ID=t.THREAD_ID WHERE t.PROCESSLIST_ID=CONNECTION_ID()");
+        if($row===null||!in_array($row[0],['ACTIVE','COMMITTED','ROLLED BACK'],true)||!in_array($row[1],['YES','NO'],true))throw new \RuntimeException('Synthetic transaction state unknown');
+        // Current autocommit introspection may itself be ACTIVE; only an explicit
+        // non-autocommit event counts as the owned transaction.
+        $serverActive=$row[0]==='ACTIVE'&&$row[1]==='NO'&&$row[2]===null;
+        if($serverActive!==$this->tx)throw new \RuntimeException('Synthetic server transaction lifecycle mismatch');
+        $this->assertPhysical();return $serverActive;
+    }
     private function row(string $sql,string $types='',mixed ...$values):?array
     {
         $stmt=@$this->db->prepare($sql);if(!$stmt)throw new \RuntimeException('Synthetic prepare failed');
@@ -86,19 +102,19 @@ final class SyntheticNativeTransactionPort implements OwnedTransactionPort
     }
     public function begin():void
     {
-        $this->inspect();if($this->readOnly||$this->tx||!@$this->db->begin_transaction(MYSQLI_TRANS_START_READ_WRITE))throw new \RuntimeException('Synthetic begin refused');
-        $this->tx=true;$this->locked=[];$this->commitExpiry=null;
+        $this->inspect();if($this->readOnly||$this->active()||!@$this->db->begin_transaction(MYSQLI_TRANS_START_READ_WRITE))throw new \RuntimeException('Synthetic begin refused');
+        $this->tx=true;$this->locked=[];$this->commitExpiry=null;if(!$this->active())throw new \RuntimeException('Synthetic BEGIN not confirmed');
     }
     public function lockOption(string $name):?LockedOption
     {
-        self::name($name);$this->inspect();if(!$this->tx)throw new \RuntimeException('Synthetic lock outside transaction');
+        self::name($name);$this->inspect();if(!$this->active())throw new \RuntimeException('Synthetic lock outside transaction');
         $r=$this->row('SELECT option_name,option_value,autoload FROM wp_options FORCE INDEX(option_name) WHERE option_name=? FOR UPDATE','s',$name);
         $locked=$r===null?null:new LockedOption((string)$r[0],(string)$r[1],(string)$r[2]);
         $this->locked[$name]=$locked;return $locked;
     }
     public function triggerEvidence():TriggerEvidence
     {
-        if(!$this->tx||$this->locked===[])return new TriggerEvidence(false,false,-1,-1,-1);
+        if(!$this->active()||$this->locked===[])return new TriggerEvidence(false,false,-1,-1,-1);
         $this->inspect();
         // Direct exact table privilege proves the synthetic account can see all
         // triggers on this table; do not infer visibility from an empty list.
@@ -114,7 +130,7 @@ final class SyntheticNativeTransactionPort implements OwnedTransactionPort
     private function requireLocked(string $name,?LockedOption $old):void
     {
         self::name($name);$this->inspect();
-        if(!$this->tx||!array_key_exists($name,$this->locked)||$this->locked[$name]!==$old||($old!==null&&$old->name!==$name)
+        if(!$this->active()||!array_key_exists($name,$this->locked)||$this->locked[$name]!==$old||($old!==null&&$old->name!==$name)
             ||!$this->triggerEvidence()->safe())throw new \RuntimeException('Synthetic DML refused');
     }
     private function change(string $sql,string $types,mixed ...$values):int
@@ -147,22 +163,28 @@ final class SyntheticNativeTransactionPort implements OwnedTransactionPort
         $this->enforceLeaseReserve($old->name,$value);
         return $this->change('UPDATE wp_options SET option_value=?,autoload=? WHERE option_name=? AND BINARY option_name=BINARY ? AND BINARY option_value=BINARY ? AND BINARY autoload=BINARY ?','ssssss',$value,$autoload,$old->name,$old->name,$old->value,$old->autoload);
     }
-    public function deleteExact(LockedOption $old):int
+    public function deleteExact(LockedOption $old,?int $expireAt=null):int
     {
         $this->requireLocked($old->name,$old);
-        return $this->change('DELETE FROM wp_options WHERE option_name=? AND BINARY option_name=BINARY ? AND BINARY option_value=BINARY ? AND BINARY autoload=BINARY ?','ssss',$old->name,$old->name,$old->value,$old->autoload);
+        $sql='DELETE FROM wp_options WHERE option_name=? AND BINARY option_name=BINARY ? AND BINARY option_value=BINARY ? AND BINARY autoload=BINARY ?';
+        if($expireAt!==null){
+            $lease=@unserialize($old->value,['allowed_classes'=>false]);
+            if($old->name!==OwnedSessionStore::LOCK||!is_array($lease)||($lease['expires']??null)!==$expireAt)throw new \RuntimeException('Synthetic expiry evidence refused');
+            return $this->change($sql.' AND UNIX_TIMESTAMP()>=?','ssssi',$old->name,$old->name,$old->value,$old->autoload,$expireAt);
+        }
+        return $this->change($sql,'ssss',$old->name,$old->name,$old->value,$old->autoload);
     }
     public function commit():void
     {
-        $this->inspect();if(!$this->tx)throw new \RuntimeException('Synthetic commit refused');
+        $this->inspect();if(!$this->active())throw new \RuntimeException('Synthetic commit refused');
         if($this->commitExpiry!==null&&$this->commitExpiry-$this->dbNow()<=2)throw new \RuntimeException('Synthetic precommit reserve refused');
         $this->assertPhysical();
         if(!@$this->db->commit())throw new \RuntimeException('Synthetic commit refused');
-        $this->tx=false;$this->locked=[];$this->commitExpiry=null;
+        $this->tx=false;$this->locked=[];$this->commitExpiry=null;if($this->active())throw new \RuntimeException('Synthetic commit state unknown');
     }
     public function rollback():void
     {
-        $this->inspect();if(!$this->tx||!@$this->db->rollback())throw new \RuntimeException('Synthetic rollback refused');
-        $this->tx=false;$this->locked=[];$this->commitExpiry=null;
+        $this->inspect();if(!$this->active()||!@$this->db->rollback())throw new \RuntimeException('Synthetic rollback refused');
+        $this->tx=false;$this->locked=[];$this->commitExpiry=null;if($this->active())throw new \RuntimeException('Synthetic rollback state unknown');
     }
 }

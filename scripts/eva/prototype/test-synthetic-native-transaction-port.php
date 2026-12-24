@@ -24,18 +24,25 @@ function exact(mysqli $c,string $name):?array{
 function waitClock(Port $r,int $expiry):void{$deadline=hrtime(true)+10_000_000_000;while($r->dbNow()<$expiry){if(hrtime(true)>=$deadline)throw new RuntimeException('Clock wait refused');usleep(100000);}}
 $ctrl=control($socket,$uuid,$marker);
 $newPort=fn(int $wait=3,bool $reader=false)=>new Port($socket,$uuid,$marker,$password,$wait,$reader);
+// Positive instrumentation setup was performed only by the disposable root.
+check(($ctrl->query("SELECT ENABLED FROM performance_schema.setup_instruments WHERE NAME='transaction'")->fetch_row()[0]??null)==='YES','transaction instrumentation enabled');
+check((int)$ctrl->query("SELECT COUNT(*) FROM performance_schema.setup_consumers WHERE NAME IN ('global_instrumentation','thread_instrumentation','events_transactions_current') AND ENABLED='YES'")->fetch_row()[0]===3,'transaction consumers enabled');
+$ctrl->query("UPDATE performance_schema.setup_consumers SET ENABLED='NO' WHERE NAME='events_transactions_current'");
+blocked(fn()=>$newPort(),'unknown transaction instrumentation refuses connection');
+$ctrl->query("UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_transactions_current'");
 $r=$newPort(3,true);$ri=$r->inspect();
 $p=$newPort();$pi=$p->inspect();
+check(!$p->active()&&!$r->active(),'positively observed idle transaction state');
 check($pi->valid()&&$ri->valid()&&$pi->sessionIdentity!==$ri->sessionIdentity,'distinct owned physical sessions on synthetic primary/schema');
 // Positive visible zero triggers and actual MDL. A trigger CREATE from a
 // different control session must time out while SELECT FOR UPDATE holds MDL.
-$p->begin();$p->lockOption(Store::LOCK);$e=$p->triggerEvidence();
+$p->begin();check($p->active(),'positively observed explicit active transaction');$p->lockOption(Store::LOCK);$e=$p->triggerEvidence();
 check($e->safe(),'positive direct trigger privilege and GRANTED transaction SHARED_WRITE MDL');
 $ddl=control($socket,$uuid,$marker);$ddl->query('SET SESSION lock_wait_timeout=1');
 $t0=hrtime(true);
 try{$ddl->query("CREATE TRIGGER blocked_ddl AFTER INSERT ON wp_options FOR EACH ROW INSERT INTO synthetic_trigger_log(kind) VALUES('ddl')");check(false,'DDL must not pass held metadata lock');}
 catch(mysqli_sql_exception $e){check($e->getCode()===1205&&(hrtime(true)-$t0)<8e9,'actual competing trigger DDL times out');}
-$p->rollback();$ddl->close();
+$p->rollback();check(!$p->active(),'positively observed inactive after rollback');$ddl->close();
 // Visible trigger must refuse before any DML; log remains empty.
 $ctrl->query("CREATE TRIGGER test_insert AFTER INSERT ON wp_options FOR EACH ROW INSERT INTO synthetic_trigger_log(kind) VALUES('insert')");
 $p->begin();$p->lockOption(Store::LOCK);$e=$p->triggerEvidence();

@@ -32,7 +32,7 @@ interface OwnedTransactionPort extends OwnedSession
     public function triggerEvidence():TriggerEvidence;
     public function insertExact(string $name,string $value,string $autoload):int;
     public function updateExact(LockedOption $old,string $value,string $autoload):int;
-    public function deleteExact(LockedOption $old):int;
+    public function deleteExact(LockedOption $old,?int $expireAt=null):int;
     public function commit():void;
     public function rollback():void;
     public function close():void;
@@ -145,7 +145,7 @@ final class TransactionalLeaseWriter implements LeaseWriter
             if($row===null||$row->value!==$value||!$this->expired($expiry))return 0;
             $this->safeTable();if(!$this->expired($expiry))throw new \RuntimeException('DB clock regressed');
             $this->verify(true);
-            if($this->port->deleteExact($row)!==1)throw new \RuntimeException('Lease expiry not exact');
+            if($this->port->deleteExact($row,$expiry)!==1)throw new \RuntimeException('Lease expiry not exact');
             return 1;
         },function(int $count)use($expiry):void{if($count===1&&!$this->expired($expiry))throw new \RuntimeException('DB clock regressed');});
     }
