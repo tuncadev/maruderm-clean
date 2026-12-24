@@ -85,7 +85,8 @@ final class OwnedSessionStore
     private SessionEvidence $readerIdentity;
     private bool $failed = false;
 
-    public function __construct(private readonly LeaseWriter $writer, private readonly OwnedSession $reader)
+    public function __construct(private readonly LeaseWriter $writer, private readonly OwnedSession $reader,
+        ?SessionEvidence $expectedWriter = null, ?SessionEvidence $expectedReader = null)
     {
         try {
             $this->writerIdentity = $writer->inspect();
@@ -95,7 +96,9 @@ final class OwnedSessionStore
             // Do not retain the original throwable as a chained exception.
             throw new \RuntimeException('EVA owned-session configuration refused');
         }
-        if (!$this->writerIdentity->valid() || !$this->readerIdentity->valid()
+        if (($expectedWriter === null) !== ($expectedReader === null)
+            || ($expectedWriter !== null && (!$this->writerIdentity->identicalTo($expectedWriter) || !$this->readerIdentity->identicalTo($expectedReader)))
+            || !$this->writerIdentity->valid() || !$this->readerIdentity->valid()
             || $this->writerIdentity->serverIdentity !== $this->readerIdentity->serverIdentity
             || $this->writerIdentity->schemaIdentity !== $this->readerIdentity->schemaIdentity
             || $this->writerIdentity->sessionIdentity === $this->readerIdentity->sessionIdentity
