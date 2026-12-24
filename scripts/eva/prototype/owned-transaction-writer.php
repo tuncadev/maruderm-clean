@@ -51,6 +51,9 @@ final class TransactionalLeaseWriter implements LeaseWriter
             if(!$this->identity->valid()||$port->active())throw new \RuntimeException();
         }catch(\Throwable){$this->poison();throw new \RuntimeException('EVA owned transaction writer refused');}
     }
+    private function __clone(){}
+    public function __serialize():array{throw new \LogicException('Owned transaction writer cannot be serialized');}
+    public function __unserialize(array $data):void{throw new \LogicException('Owned transaction writer cannot be unserialized');}
     private function poison():void{$this->failed=true;try{$this->port->close();}catch(\Throwable){}}
     private function verify(bool $active):void
     {
@@ -78,6 +81,7 @@ final class TransactionalLeaseWriter implements LeaseWriter
             $result=$operation();
             $this->verify(true);
             if($beforeCommit!==null)$beforeCommit($result);
+            $this->verify(true);
             $commitAttempted=true;$this->port->commit();$begun=false;
             $this->verify(false);
             return $result;
@@ -104,12 +108,12 @@ final class TransactionalLeaseWriter implements LeaseWriter
     }
     private function reserve(int $expiry):void
     {
-        $this->verify(true);$now=$this->port->dbNow();
+        $this->verify(true);$now=$this->port->dbNow();$this->verify(true);
         if($now<=0||$expiry<=$now||$expiry-$now<=self::RESERVE||$expiry-$now>240)throw new \RuntimeException('Lease expires before safe commit reserve');
     }
     private function expired(int $expiry):bool
     {
-        $this->verify(true);$now=$this->port->dbNow();
+        $this->verify(true);$now=$this->port->dbNow();$this->verify(true);
         if($now<=0)throw new \RuntimeException('DB clock unavailable');
         return $now>=$expiry;
     }
@@ -128,6 +132,7 @@ final class TransactionalLeaseWriter implements LeaseWriter
         return $this->transaction(function()use($value,$lease):bool{
             if($this->lock(OwnedSessionStore::LOCK)!==null)return false;
             $this->reserve($lease->expires);$this->safeTable();$this->reserve($lease->expires);
+            $this->verify(true);
             if($this->port->insertExact(OwnedSessionStore::LOCK,$value,'off')!==1)throw new \RuntimeException('Lease insert not exact');
             return true;
         },function(bool $created)use($lease):void{if($created)$this->reserve($lease->expires);});
@@ -139,6 +144,7 @@ final class TransactionalLeaseWriter implements LeaseWriter
             $row=$this->lock(OwnedSessionStore::LOCK);
             if($row===null||$row->value!==$value||!$this->expired($expiry))return 0;
             $this->safeTable();if(!$this->expired($expiry))throw new \RuntimeException('DB clock regressed');
+            $this->verify(true);
             if($this->port->deleteExact($row)!==1)throw new \RuntimeException('Lease expiry not exact');
             return 1;
         },function(int $count)use($expiry):void{if($count===1&&!$this->expired($expiry))throw new \RuntimeException('DB clock regressed');});
@@ -150,6 +156,7 @@ final class TransactionalLeaseWriter implements LeaseWriter
             $row=$this->lock(OwnedSessionStore::LOCK);
             if($row===null||$row->value!==$value)return 0;
             $this->safeTable();
+            $this->verify(true);
             if($this->port->deleteExact($row)!==1)throw new \RuntimeException('Lease release not exact');
             return 1;
         });
@@ -165,6 +172,7 @@ final class TransactionalLeaseWriter implements LeaseWriter
             $this->reserve($expiry);$this->safeTable();$this->reserve($expiry);
             // No write at all for identical bytes and autoload.
             if($target!==null&&$target->value===$value&&$target->autoload==='off')return 0;
+            $this->verify(true);
             $count=$target===null?$this->port->insertExact($name,$value,'off'):$this->port->updateExact($target,$value,'off');
             if($count!==1)throw new \RuntimeException('State DML result refused');
             return 1;

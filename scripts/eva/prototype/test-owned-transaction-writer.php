@@ -14,12 +14,12 @@ final class TxPort implements OwnedTransactionPort
     public bool $tx=false;public bool $closed=false;public string $id='writer1';
     public array $pending=[];public array $calls=[];
     public bool $visible=true;public bool $mdl=true;public array $triggers=[0,0,0];
-    public ?Closure $onLock=null;public ?Closure $beforeDml=null;public ?Closure $afterDml=null;
+    public ?Closure $onLock=null;public ?Closure $onClock=null;public ?Closure $beforeDml=null;public ?Closure $afterDml=null;
     public bool $failBegin=false;public bool $commitUncertain=false;public bool $rollbackFails=false;
     public function __construct(private TxDatabase $db){}
     public function inspect():SessionEvidence{if($this->closed)throw new RuntimeException('private error');return new SessionEvidence('primary','schema',$this->id,true,true,true,true);}
     public function active():bool{return $this->tx;}
-    public function dbNow():int{return $this->db->now;}
+    public function dbNow():int{if($this->onClock)($this->onClock)();return $this->db->now;}
     public function read(string $name):?string{return $this->db->rows[$name]->value??null;}
     public function begin():void{$this->calls[]='begin';if($this->failBegin)throw new RuntimeException('private error');if($this->tx)throw new LogicException('nested');$this->tx=true;$this->pending=$this->db->rows;}
     public function lockOption(string $name):?LockedOption{
@@ -129,6 +129,29 @@ check(countCall($p,'rollback')===1&&$p->closed&&!isset($db->rows[Store::STATE]),
 check(countCall($p,'rollback')===0&&$p->closed,'no rollback when begin not confirmed');
 [$db,$p,$w,$r,$s]=fixture();$p->tx=true;refused(fn()=>new TransactionalLeaseWriter($p),'preexisting transaction rejected');
 check($p->closed,'untrusted active transaction closed, not manipulated');
+// Drift exactly during the authoritative DB clock read, after the precheck.
+foreach(['identity','active'] as $drift){
+    foreach(['pre-dml'=>3,'precommit'=>4] as $phase=>$clockTarget){
+        [$db,$p,$w,$r,$s]=fixture();check($s->acquire($a),'clock drift fixture acquire');
+        $baselineInsert=countCall($p,'insert');$baselineCommit=countCall($p,'commit');
+        $seen=0;$p->onClock=function()use($p,$drift,$clockTarget,&$seen):void{
+            if(++$seen===$clockTarget){if($drift==='identity')$p->id='reconnected-clock';else $p->tx=false;}
+        };
+        refused(fn()=>$w->persist(Store::STATE,'unsafe',$a->bytes(),$a->expires),"$phase $drift drift blocked");
+        check(countCall($p,'insert')===$baselineInsert+($phase==='precommit'?1:0),"$phase $drift no DML after clock drift");
+        check(countCall($p,'commit')===$baselineCommit,"$phase $drift zero unsafe commit");
+        check(countCall($p,'rollback')===0&&$p->closed&&!isset($db->rows[Store::STATE]),"$phase $drift no rollback on lost state/identity");
+        $before=countCall($p,'insert');refused(fn()=>$w->persist(Store::STATE,'retry',$a->bytes(),$a->expires),'clock drift poisoned');check(countCall($p,'insert')===$before,'clock drift zero later writes');
+    }
+    [$db,$p,$w,$r,$s]=fixture();check($s->acquire($a),'expiry drift fixture acquire');
+    $db->now=$a->expires;$seen=0;
+    $p->onClock=function()use($p,$drift,&$seen):void{if(++$seen===2){if($drift==='identity')$p->id='reconnected-expiry';else $p->tx=false;}};
+    refused(fn()=>$w->expireLease($a->bytes(),$a->expires),'expiry pre-DML drift blocked');
+    check(countCall($p,'delete')===0&&countCall($p,'commit')===1&&$db->rows[Store::LOCK]->value===$a->bytes(),'expiry drift no delete or commit');
+}
+[$db,$p,$w]=fixture();
+refused(fn()=>clone $w,'owned transaction writer cannot be cloned');
+refused(fn()=>serialize($w),'owned transaction writer cannot be serialized');
 $cfg=new MysqliOwnedConfig('localhost:/tmp/nonexistent.sock','synthetic','wp_options','11111111-2222-3333-4444-555555555555','utf8mb4','utf8mb4_unicode_ci');
 refused(fn()=>(new NativeOwnedMysqliDialer())->open($cfg,new MysqliOwnedCredentials('synthetic','fake'),true),'native writer disabled before connect');
 echo "$n/$n synthetic owned transaction writer checks passed\n";
