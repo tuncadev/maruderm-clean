@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/owned-mysqli-factory.php';
-use Maruderm\Eva\Prototype\{MysqliEndpoint,MysqliOwnedConfig,MysqliOwnedCredentials,OwnedMysqliConnection,OwnedMysqliDialer,OwnedMysqliFactory,NativeOwnedMysqliSession,SessionEvidence,OwnedSessionStore};
+use Maruderm\Eva\Prototype\{MysqliEndpoint,MysqliOwnedConfig,MysqliOwnedCredentials,OwnedMysqliConnection,OwnedMysqliDialer,OwnedMysqliFactory,NativeOwnedMysqliSession,SessionEvidence,OwnedSessionStore,ExactOptionSql};
 
 $n=0;
 function check(bool $ok,string $label):void{global $n;if(!$ok){fwrite(STDERR,"FAIL $label\n");exit(1);}++$n;}
@@ -22,9 +22,19 @@ foreach([
 }
 foreach(['p:db.example.test','P:db.example.test','localhost','localhost:3306','localhost:3306:/run/a.sock','localhost:relative.sock',
     'localhost:/run/../x.sock','localhost:/run//x.sock','localhost:/'.str_repeat('a',108),'db:0','db:0001','db:65536','db:-1','db:abc',
-    'db;other','db.example.test/path',' db','db ','db.example..test','-db.example','db-.example','2001:db8::1','[not-ipv6]:3306','db@other','db:3306:extra',"db\0host"] as $bad)
+    'db;other','db.example.test/path',' db','db ','db.example..test','-db.example','db-.example','2001:db8::1','[not-ipv6]:3306','db@other','db:3306:extra','127.1','2130706433','999.999.999.999','0x7f000001','0177.0.0.1','127.000.0.1','0x7f.0.0.1','[0:0:0:0:0:0:0:1]','[2001:DB8::1]',"db\0host"] as $bad)
     refused(fn()=>MysqliEndpoint::parse($bad),'unsupported endpoint refused');
 check(config()->endpoint->socket==='/run/synthetic.sock','explicit socket accepted');
+// Socket path check happens before authentication and accepts no ordinary files/aliases.
+$testdir=rtrim(sys_get_temp_dir(),'/').'/eva-config-socket-'.bin2hex(random_bytes(8));mkdir($testdir,0700);
+try{
+    $target=$testdir.'/plain.sock';file_put_contents($target,'synthetic');
+    check(!MysqliEndpoint::parse('localhost:'.$target)->canonicalSocketAvailable(),'ordinary file cannot be used as socket');
+    check(!MysqliEndpoint::parse('localhost:'.$testdir.'/missing.sock')->canonicalSocketAvailable(),'missing socket refused before auth');
+    symlink($testdir,$testdir.'/alias');
+    check(!MysqliEndpoint::parse('localhost:'.$testdir.'/alias/plain.sock')->canonicalSocketAvailable(),'noncanonical parent refused');
+}finally{@unlink($testdir.'/alias');@unlink($testdir.'/plain.sock');@rmdir($testdir);}
+
 $ca='/synthetic/ca.pem';$hash=str_repeat('a',64);
 check(config('db.example.test',ca:$ca,sha:$hash)->endpoint->socket===null,'explicit TCP verified CA config accepted; no file access');
 foreach([
@@ -43,9 +53,9 @@ refused(fn()=>new MysqliOwnedCredentials('','synthetic-secret'),'empty user refu
 check((new ReflectionClass(NativeOwnedMysqliSession::class))->getConstructor()->isPrivate(),'no externally wrapped/shared mysqli handle');
 
 final class FakeConnection implements OwnedMysqliConnection {
-    public bool $closed=false;public bool $fail=false;public bool $auto=true;public string $server=UUID;public string $schema='synthetic';
+    public bool $closed=false;public bool $fail=false;public bool $auto=true;public int $inspections=0;public ?Closure $onInspect=null;public string $server=UUID;public string $schema='synthetic';
     public function __construct(public string $identity){}
-    public function inspect():SessionEvidence{if($this->fail)throw new RuntimeException('synthetic-secret');return new SessionEvidence($this->server,$this->schema,$this->identity,true,true,$this->auto,true);}
+    public function inspect():SessionEvidence{++$this->inspections;if($this->onInspect)($this->onInspect)($this);if($this->fail)throw new RuntimeException('synthetic-secret');return new SessionEvidence($this->server,$this->schema,$this->identity,true,true,$this->auto,true);}
     public function close():void{$this->closed=true;}
     public function dbNow():int{return 1000;}
     public function read(string $name):?string{return null;}
@@ -75,4 +85,30 @@ foreach(['server','schema','identity','auto','fail'] as $field){
 $w=new FakeConnection('1');$r=new FakeConnection('2');$d=new FakeDialer($w,$r);$d->failSecond=true;
 refused(fn()=>(new OwnedMysqliFactory($d))->create(config(),$creds),'second connection error masked');
 check($w->closed&&!$r->closed,'failed second dial closes opened writer only');
+// Both sessions drift to the same wrong primary and schema between factory
+// verification and Store constructor reinspection: exact snapshots must bind.
+$w=new FakeConnection('1');$r=new FakeConnection('2');
+foreach([$w,$r] as $c)$c->onInspect=function(FakeConnection $c):void{if($c->inspections===2){$c->server='other-primary';$c->schema='other-schema';}};
+refused(fn()=>(new OwnedMysqliFactory(new FakeDialer($w,$r)))->create(config(),$creds),'matching wrong primary/schema after reinspection refused');
+check($w->closed&&$r->closed,'drift closes both exact sessions');
+$w=new FakeConnection('1');$r=new FakeConnection('2');
+$w->onInspect=function(FakeConnection $c):void{if($c->inspections===2)$c->identity='3';};
+refused(fn()=>(new OwnedMysqliFactory(new FakeDialer($w,$r)))->create(config(),$creds),'same-primary writer physical identity drift refused');
+check($w->closed&&$r->closed,'physical drift closes both');
+// Pure option-name identity and SQL contract: no engine proof here.
+$t='`wp_options`';
+foreach([OwnedSessionStore::LOCK,OwnedSessionStore::STATE,OwnedSessionStore::LINKS] as $name){
+    ExactOptionSql::assertName($name,$name);check(true,'exact row accepted');
+    ExactOptionSql::assertName($name,null);check(true,'absence accepted');
+    refused(fn()=>ExactOptionSql::assertName($name,strtoupper($name)),'case-equivalent alias refused');
+    refused(fn()=>ExactOptionSql::assertName($name,$name.' '),'space-equivalent alias refused');
+}
+check(str_contains(ExactOptionSql::probe($t),'WHERE option_name=?')&&!str_contains(ExactOptionSql::probe($t),'BINARY'),'collated probe detects equivalent aliases');
+foreach([ExactOptionSql::read($t),ExactOptionSql::expire($t),ExactOptionSql::release($t)] as $sql)
+    check(str_contains($sql,'option_name=? AND BINARY option_name=BINARY ?'),'read/delete includes byte-exact identity');
+$persist=ExactOptionSql::persist($t);
+check(str_contains($persist,'BINARY eva_lease.option_name=BINARY ?')&&str_contains($persist,'BINARY eva_lease.option_value=BINARY ?'),'fenced write exact lease identity');
+check(str_contains($persist,'option_value=IF(BINARY `wp_options`.option_name=BINARY VALUES(option_name),VALUES(option_value),`wp_options`.option_value)'),'duplicate conflict preserves alias bytes');
+check(str_contains($persist,"autoload=IF(BINARY `wp_options`.option_name=BINARY VALUES(option_name),'off',`wp_options`.autoload)"),'duplicate conflict preserves alias autoload');
+
 echo "$n/$n offline mysqli config/factory checks passed\n";

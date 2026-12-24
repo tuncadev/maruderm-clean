@@ -19,11 +19,13 @@ final class OwnedMysqliFactory
         try{
             $w=$this->dialer->open($config,$credentials,true);
             $r=$this->dialer->open($config,$credentials,false);
-            foreach([$w,$r] as $c){
-                $e=$c->inspect();
+            $we=$w->inspect();$re=$r->inspect();
+            foreach([$we,$re] as $e){
                 if(!$e->valid()||$e->serverIdentity!==$config->expectedPrimaryUuid||$e->schemaIdentity!==$config->schema)throw new \RuntimeException('DB identity mismatch');
             }
-            return new OwnedSessionStore($w,$r);
+            // Bind exact verified sessions into the store; a later reinspection
+            // must not silently accept a different shared primary/schema.
+            return new OwnedSessionStore($w,$r,$we,$re);
         }catch(\Throwable $e){
             foreach([$w,$r] as $c)if($c!==null){try{$c->close();}catch(\Throwable){}}
             throw new \RuntimeException('EVA owned connection setup refused');
@@ -42,6 +44,29 @@ final class NativeOwnedMysqliDialer implements OwnedMysqliDialer
         return NativeOwnedMysqliSession::open($config,$credentials,$write);
     }
 }
+/** Pure SQL identity contract; actual MySQL alias checks remain a release gate. */
+final class ExactOptionSql
+{
+    public static function assertName(string $expected,?string $actual):void
+    {
+        if($actual!==null&&$actual!==$expected)throw new \RuntimeException('DB option alias refused');
+    }
+    // Collated index search intentionally detects a case-equivalent existing row.
+    public static function probe(string $t):string{return "SELECT option_name FROM $t WHERE option_name=?";}
+    public static function read(string $t):string{return "SELECT option_value FROM $t WHERE option_name=? AND BINARY option_name=BINARY ?";}
+    public static function insert(string $t):string{return "INSERT IGNORE INTO $t(option_name,option_value,autoload) VALUES (?,?,'off')";}
+    public static function expire(string $t):string{return "DELETE FROM $t WHERE option_name=? AND BINARY option_name=BINARY ? AND BINARY option_value=BINARY ? AND UNIX_TIMESTAMP()>=?";}
+    public static function release(string $t):string{return "DELETE FROM $t WHERE option_name=? AND BINARY option_name=BINARY ? AND BINARY option_value=BINARY ?";}
+    public static function persist(string $t):string
+    {
+        // Byte-exact lease identity, and never replace a case-equivalent
+        // conflicting target's bytes or autoload. Pre/post alias probes fail
+        // closed; conditional no-op is the atomic race backstop, not proof
+        // that a conflicting update path has no trigger side effects.
+        $same="BINARY $t.option_name=BINARY VALUES(option_name)";
+        return "INSERT INTO $t(option_name,option_value,autoload) SELECT ?,?,'off' FROM $t AS eva_lease WHERE eva_lease.option_name=? AND BINARY eva_lease.option_name=BINARY ? AND BINARY eva_lease.option_value=BINARY ? AND UNIX_TIMESTAMP()<? FOR UPDATE ON DUPLICATE KEY UPDATE option_value=IF($same,VALUES(option_value),$t.option_value),autoload=IF($same,'off',$t.autoload)";
+    }
+}
 final class NativeOwnedMysqliSession implements OwnedMysqliConnection
 {
     private bool $closed=false;
@@ -55,7 +80,7 @@ final class NativeOwnedMysqliSession implements OwnedMysqliConnection
             if(PHP_VERSION_ID<80400||!extension_loaded('mysqli')||!str_starts_with(mysqli_get_client_info(),'mysqlnd'))throw new \RuntimeException('Unsupported native client');
             $db=mysqli_init();if(!$db||!@$db->options(MYSQLI_OPT_CONNECT_TIMEOUT,$config->connectTimeout))throw new \RuntimeException('DB init failed');
             $flags=0;
-            if($config->endpoint->socket!==null&&(@filetype($config->endpoint->socket)!=='socket'||is_link($config->endpoint->socket)))throw new \RuntimeException('Explicit DB socket refused');
+            if($config->endpoint->socket!==null&&!$config->endpoint->canonicalSocketAvailable())throw new \RuntimeException('Explicit DB socket refused');
             if($config->endpoint->socket===null){
                 if(!defined('MYSQLI_OPT_SSL_VERIFY_SERVER_CERT')||!is_file($config->tlsCaPath)||!is_readable($config->tlsCaPath)||realpath($config->tlsCaPath)!==$config->tlsCaPath
                     ||!hash_equals($config->tlsCaSha256,(string)@hash_file('sha256',$config->tlsCaPath))
@@ -110,13 +135,20 @@ final class NativeOwnedMysqliSession implements OwnedMysqliConnection
             $row=$result->fetch_row();return $row===null?null:(is_null($row[0])?null:(string)$row[0]);
         }finally{@$stmt->close();}
     }
-    private function change(string $sql,string $types,mixed ...$values):int
+    private function assertExactName(string $name):void
+    {
+        ExactOptionSql::assertName($name,$this->scalarRaw(ExactOptionSql::probe($this->table()),'s',$name));
+    }
+    private function change(array $names,string $sql,string $types,mixed ...$values):int
     {
         if(!$this->write)throw new \LogicException('Reader writes refused');
-        return $this->guarded(function()use($sql,$types,$values):int{
+        return $this->guarded(function()use($names,$sql,$types,$values):int{
+            foreach($names as $name)$this->assertExactName($name);
             $stmt=@$this->db->prepare($sql);if(!$stmt)throw new \RuntimeException('DB prepare failed');
-            try{if(!@$stmt->bind_param($types,...$values)||!@$stmt->execute())throw new \RuntimeException('DB write failed');return $stmt->affected_rows;}
+            try{if(!@$stmt->bind_param($types,...$values)||!@$stmt->execute())throw new \RuntimeException('DB write failed');$affected=$stmt->affected_rows;}
             finally{@$stmt->close();}
+            foreach($names as $name)$this->assertExactName($name);
+            return $affected;
         });
     }
     private function table():string{return '`'.$this->config->optionsTable.'`';}
@@ -124,15 +156,22 @@ final class NativeOwnedMysqliSession implements OwnedMysqliConnection
     public function read(string $name):?string
     {
         if(!in_array($name,[OwnedSessionStore::LOCK,OwnedSessionStore::STATE,OwnedSessionStore::LINKS],true))throw new \InvalidArgumentException('Unsupported option identity');
-        return $this->guarded(fn()=>$this->scalarRaw('SELECT option_value FROM '.$this->table().' WHERE option_name=?','s',$name));
+        return $this->guarded(function()use($name):?string{
+            $this->assertExactName($name);
+            $value=$this->scalarRaw(ExactOptionSql::read($this->table()),'ss',$name,$name);
+            $this->assertExactName($name);
+            return $value;
+        });
     }
-    public function insertLease(string $value):bool{return $this->change("INSERT IGNORE INTO ".$this->table()."(option_name,option_value,autoload) VALUES (?,?,'off')",'ss',OwnedSessionStore::LOCK,$value)===1;}
-    public function expireLease(string $value,int $expiry):int{return $this->change('DELETE FROM '.$this->table().' WHERE option_name=? AND BINARY option_value=BINARY ? AND UNIX_TIMESTAMP()>=?','ssi',OwnedSessionStore::LOCK,$value,$expiry);}
-    public function releaseLease(string $value):int{return $this->change('DELETE FROM '.$this->table().' WHERE option_name=? AND BINARY option_value=BINARY ?','ss',OwnedSessionStore::LOCK,$value);}
+    public function insertLease(string $value):bool
+    {return $this->change([OwnedSessionStore::LOCK],ExactOptionSql::insert($this->table()),'ss',OwnedSessionStore::LOCK,$value)===1;}
+    public function expireLease(string $value,int $expiry):int
+    {return $this->change([OwnedSessionStore::LOCK],ExactOptionSql::expire($this->table()),'sssi',OwnedSessionStore::LOCK,OwnedSessionStore::LOCK,$value,$expiry);}
+    public function releaseLease(string $value):int
+    {return $this->change([OwnedSessionStore::LOCK],ExactOptionSql::release($this->table()),'sss',OwnedSessionStore::LOCK,OwnedSessionStore::LOCK,$value);}
     public function persist(string $name,string $value,string $lease,int $expiry):int
     {
         if(!in_array($name,[OwnedSessionStore::STATE,OwnedSessionStore::LINKS],true))throw new \InvalidArgumentException('Unsupported option identity');
-        $t=$this->table();
-        return $this->change("INSERT INTO $t(option_name,option_value,autoload) SELECT ?,?,'off' FROM $t AS eva_lease WHERE eva_lease.option_name=? AND BINARY eva_lease.option_value=BINARY ? AND UNIX_TIMESTAMP()<? FOR UPDATE ON DUPLICATE KEY UPDATE option_value=VALUES(option_value),autoload='off'",'ssssi',$name,$value,OwnedSessionStore::LOCK,$lease,$expiry);
+        return $this->change([OwnedSessionStore::LOCK,$name],ExactOptionSql::persist($this->table()),'sssssi',$name,$value,OwnedSessionStore::LOCK,OwnedSessionStore::LOCK,$lease,$expiry);
     }
 }

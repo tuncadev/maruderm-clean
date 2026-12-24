@@ -16,13 +16,24 @@ final readonly class MysqliEndpoint
             return new self('localhost',0,$socket);
         }
         if(preg_match('/^\[([^\]]+)\](?::([0-9]+))?$/D',$value,$m)){
-            if(filter_var($m[1],FILTER_VALIDATE_IP,FILTER_FLAG_IPV6)===false)throw new \InvalidArgumentException('Unsupported DB host');
+            if(filter_var($m[1],FILTER_VALIDATE_IP,FILTER_FLAG_IPV6)===false||inet_ntop(inet_pton($m[1]))!==$m[1])throw new \InvalidArgumentException('Unsupported DB host');
             $host='['.$m[1].']';$port=self::port($m[2]??'', $defaultPort);
         }elseif(preg_match('/^([A-Za-z0-9.-]+)(?::([0-9]+))?$/D',$value,$m)){
             $host=strtolower($m[1]);$port=self::port($m[2]??'',$defaultPort);
             if($host==='localhost'||!preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*$/D',$host))throw new \InvalidArgumentException('Unsupported DB host');
+            // OS resolvers accept decimal/octal/hex IPv4 aliases; never treat
+            // a numeric-looking token as DNS unless it is canonical IPv4.
+            if(preg_match('/^(?:[0-9]+|0x[0-9a-f]+)(?:\.(?:[0-9]+|0x[0-9a-f]+))*$/D',$host)
+                && (filter_var($host,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4)===false||inet_ntop(inet_pton($host))!==$host))throw new \InvalidArgumentException('Unsupported DB numeric host');
         }else throw new \InvalidArgumentException('Unsupported DB endpoint');
         return new self($host,$port,null);
+    }
+    /** Before auth, forbid implicit or aliased socket path resolution. */
+    public function canonicalSocketAvailable():bool
+    {
+        $path=$this->socket;
+        return $path!==null&&realpath(dirname($path))===dirname($path)&&realpath($path)===$path
+            &&@filetype($path)==='socket'&&!is_link($path);
     }
     private static function port(string $value,int $default):int
     {
