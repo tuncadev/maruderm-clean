@@ -49,6 +49,26 @@ check_tree() {
   done
 }
 
+# A new release path must not replace host files/directories, or traverse a
+# pre-existing non-directory or symlink ancestor (including dangling symlinks).
+check_collisions() {
+  local path ancestor
+  while IFS= read -r -d '' path; do
+    if [[ -e "$path" || -L "$path" ]]; then
+      printf 'Host-local path conflicts with release: %q\n' "$path" >&2
+      return 1
+    fi
+    ancestor="$path"
+    while [[ "$ancestor" == */* ]]; do
+      ancestor="${ancestor%/*}"
+      if [[ -L "$ancestor" || ( -e "$ancestor" && ! -d "$ancestor" ) ]]; then
+        printf 'Host-local ancestor conflicts with release: %q\n' "$ancestor" >&2
+        return 1
+      fi
+    done
+  done
+}
+
 case "${1:-}" in
   index)
     test "$#" -eq 1
@@ -67,7 +87,10 @@ case "${1:-}" in
     check_tree "$3"
     git merge-base --is-ancestor "$2" "$3"
     git diff --name-only -z --no-renames "$2" "$3" | check_paths ;;
+  collisions)
+    test "$#" -eq 3
+    git diff --name-only -z --no-renames --diff-filter=A "$2" "$3" | check_collisions ;;
   *)
-    echo 'Usage: check-wp-source-ownership.sh index|tree COMMIT|transition OLD NEW' >&2
+    echo 'Usage: check-wp-source-ownership.sh index|tree COMMIT|transition OLD NEW|collisions OLD NEW' >&2
     exit 2 ;;
 esac

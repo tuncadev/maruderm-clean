@@ -56,4 +56,35 @@ bash "$guard" tree "$handoff"
 reject bash "$guard" transition "$legacy" "$handoff"
 reject bash "$guard" transition "$second" "$legacy"
 test -f wp-content/plugins/vendor/plugin.php
+# Test actual host collisions while the old checkout is still present.
+new_path=wp-content/mu-plugins/new-directory/new.php
+new_dir="$(dirname "$new_path")"
+mkdir -p "$new_dir"
+printf 'new owned source\n' > "$new_path"
+git add -- "$new_path"
+git commit -qm 'synthetic new owned path'
+collision_target="$(git rev-parse HEAD)"
+git switch --detach -q "$handoff"
+bash "$guard" collisions "$handoff" "$collision_target"
+mkdir -p "$new_dir"
+printf 'host-local ignored file\n' > "$new_path"
+printf '/%s\n' "$new_path" >> .git/info/exclude
+reject bash "$guard" collisions "$handoff" "$collision_target"
+reject git merge --ff-only --no-overwrite-ignore "$collision_target"
+test "$(cat "$new_path")" = 'host-local ignored file'
+rm -- "$new_path"
+ln -s missing-fixture "$new_path"
+reject bash "$guard" collisions "$handoff" "$collision_target"
+rm -- "$new_path"
+rmdir -- "$new_dir"
+printf 'host-local ancestor\n' > "$new_dir"
+reject bash "$guard" collisions "$handoff" "$collision_target"
+rm -- "$new_dir"
+mkdir fixture-target
+ln -s ../../fixture-target "$new_dir"
+reject bash "$guard" collisions "$handoff" "$collision_target"
+rm -- "$new_dir"
+bash "$guard" collisions "$handoff" "$collision_target"
+git merge --ff-only --no-overwrite-ignore "$collision_target" >/dev/null
+test -f "$new_path"
 echo 'WordPress ownership: positive and negative fixture checks passed.'
