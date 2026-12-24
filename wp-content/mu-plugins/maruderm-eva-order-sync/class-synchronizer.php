@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/class-create-evidence.php';
 /** Imports EVA orders into KeyCRM source 9 and keeps stages aligned, on the existing five-minute host runner. */
 final class Maruderm_Eva_Order_Synchronizer
 {
@@ -72,6 +73,9 @@ final class Maruderm_Eva_Order_Synchronizer
         $retry = array_keys($state['retry'] ?? []);
         $scan = $this->changedOrders($client, $cursor);
         $holds = $state['import_holds'] ?? [];
+        $reviews = array_key_exists('creation_reviews', $state) ? $state['creation_reviews'] : [];
+        if (! is_array($reviews)) { throw new RuntimeException('Некоректний стан перевірки створення KeyCRM'); }
+        $state['creation_reviews'] = $reviews;
         // Persist enumerated work separately from the committed cursor. A later complete
         // scan must still handle these IDs even if they no longer appear in its listing.
         $pending = $state['collection_pending'] ?? [];
@@ -79,9 +83,10 @@ final class Maruderm_Eva_Order_Synchronizer
         foreach (array_keys($pending) as $id) {
             if ($pending[$id] !== true || (string) $id === '') { throw new RuntimeException('Некоректний стан черги EVA'); }
         }
-        $pending = array_diff_key($pending + $scan['ids'], $holds);
+        $pending = array_diff_key($pending + $scan['ids'], $holds, $reviews);
         $state['collection_pending'] = $pending;
         $report['discovery_incomplete'] = ! $scan['complete'];
+        $report['creation_review_pending'] = $reviews !== [];
         if (! $scan['complete']) {
             // Offset is diagnostic, not a safe continuation: provider order/snapshot
             // semantics are not established. Never advance or perform new actions.
@@ -94,18 +99,44 @@ final class Maruderm_Eva_Order_Synchronizer
             return $report;
         }
         unset($state['discovery_progress']);
-        $heldQueue = $this->importHoldQueue($holds, $links, (string) ($state['import_hold_after'] ?? ''));
-        $freshQueue = array_filter(array_unique(array_merge($retry, array_keys($pending))), static fn($id) => ! isset($holds[$id]));
+        $heldQueue = $this->importHoldQueue(array_diff_key($holds, $reviews), $links, (string) ($state['import_hold_after'] ?? ''));
+        $reviewQueue = $this->importHoldQueue($reviews, [], (string) ($state['creation_review_after'] ?? ''));
+        $freshQueue = array_filter(array_unique(array_merge($retry, array_keys($pending))),
+            static fn($id) => ! isset($holds[$id]) && ! array_key_exists($id, $reviews));
         // Before any side-effecting call, persist all unattempted fresh/retry work.
         $state['collection_pending'] = array_fill_keys($freshQueue, true);
         if (! $preview) { $this->persistPending($state); }
         // Always admit fresh/retry work first; a historical hold cannot consume more than a small rotating batch.
-        $queue = array_merge($freshQueue, $heldQueue);
+        $queue = array_merge($freshQueue, $heldQueue, $reviewQueue);
         $heldRechecks = array_fill_keys($heldQueue, true);
         $crmUnlinked = null;
         foreach ($queue as $evaId) {
             $evaId = (string) $evaId;
             if ($this->outOfTime()) { break; }
+            // A create attempt has its own read-only review lane. Never regenerate the
+            // expectation from a changed EVA order or blindly POST again, even if missing.
+            if (array_key_exists($evaId, $state['creation_reviews'])) {
+                $state['creation_review_after'] = $evaId;
+                $row = ['eva' => $evaId];
+                try {
+                    $crmId = $this->verifyCreationReview($client, $evaId, $state, $preview);
+                    if (isset($links[$evaId]) && (int) $links[$evaId]['crm'] !== $crmId) {
+                        throw new RuntimeException('Невідповідність зв’язку EVA і KeyCRM');
+                    }
+                    $links[$evaId] = ['crm' => $crmId, 'closed' => false];
+                    // The original intent cannot disappear from a later state save until
+                    // the positively verified link itself is durably recorded.
+                    if (! $preview) { $this->persistLinks($links); }
+                    unset($state['creation_reviews'][$evaId], $state['retry'][$evaId], $state['collection_pending'][$evaId]);
+                    $row += ['crm' => $crmId, 'action' => $preview ? 'would_verify' : 'verified', 'reason' => 'Створення KeyCRM підтверджено'];
+                } catch (Throwable $e) {
+                    $row += ['action' => 'review', 'reason' => 'Створення KeyCRM не підтверджено: потрібна точна перевірка'];
+                    if (in_array($e->getCode(), [401, 403, 429], true)) { $collectionInterrupted = true; }
+                }
+                $report['orders'][] = $row;
+                if ($collectionInterrupted) { break; }
+                continue;
+            }
             if (isset($heldRechecks[$evaId])) { $state['import_hold_after'] = $evaId; }
             if (isset($links[$evaId])) {
                 $links[$evaId]['closed'] = false;
@@ -135,11 +166,15 @@ final class Maruderm_Eva_Order_Synchronizer
                 } else {
                     $candidates = [];
                     if ($hold === null || Maruderm_Eva_Order_Policy::sourceTracking($eva) !== '') {
-                        $crmUnlinked ??= $this->unlinkedCrmOrders($client, $links);
+                        $crmUnlinked ??= $this->unlinkedCrmOrders($client, array_merge(array_values($links),
+                            array_values($this->reviewLinks($state['creation_reviews']))));
                         $candidates = Maruderm_Eva_Order_Mapper::candidates($eva, $crmUnlinked, $hold !== null);
                     }
                     if (count($candidates) > 1) {
                         throw new RuntimeException('Кілька замовлень KeyCRM схожі на це замовлення EVA');
+                    }
+                    if ($candidates && count($this->reviewLinks($state['creation_reviews'])) !== count($state['creation_reviews'])) {
+                        throw new RuntimeException('Непідтверджене створення KeyCRM: ручне зв’язування призупинено');
                     }
                     if ($candidates) {
                         $row += ['crm' => $candidates[0], 'action' => $preview ? 'would_adopt' : 'adopted', 'reason' => 'Замовлення внесено вручну'];
@@ -163,8 +198,10 @@ final class Maruderm_Eva_Order_Synchronizer
                             } elseif (Maruderm_Eva_Order_Mapper::payload($fresh, $offers) !== $payload) {
                                 throw new RuntimeException('Замовлення змінилося під час перевірки; повторна перевірка наступним запуском');
                             } else {
-                                $crmId = $this->create($client, $payload);
+                                $crmId = $this->create($client, $payload, $state);
                                 $links[$evaId] = ['crm' => $crmId, 'closed' => false];
+                                $this->persistLinks($links);
+                                unset($state['creation_reviews'][$evaId]);
                                 $row += ['crm' => $crmId, 'action' => 'created', 'reason' => 'Створено в KeyCRM'];
                             }
                         }
@@ -172,8 +209,13 @@ final class Maruderm_Eva_Order_Synchronizer
                 }
                 unset($state['retry'][$evaId], $state['collection_pending'][$evaId]);
             } catch (Throwable $e) {
-                $row = array_merge($row, ['action' => 'error', 'reason' => $e->getMessage()]);
-                $state['retry'][$evaId] = true;
+                if (array_key_exists($evaId, $state['creation_reviews'])) {
+                    $row = array_merge($row, ['action' => 'review', 'reason' => 'Створення KeyCRM не підтверджено: потрібна точна перевірка']);
+                    unset($state['retry'][$evaId]);
+                } else {
+                    $row = array_merge($row, ['action' => 'error', 'reason' => $e->getMessage()]);
+                    $state['retry'][$evaId] = true;
+                }
                 // Attempted failures already have durable retry ownership at final save.
                 // Unattempted successors stay in the separately persisted pending queue.
                 unset($state['collection_pending'][$evaId]);
@@ -192,18 +234,23 @@ final class Maruderm_Eva_Order_Synchronizer
         $report['budget_exhausted'] = $this->outOfTime();
         $report['collection_interrupted'] = $collectionInterrupted;
         $report['queue_incomplete'] = $state['collection_pending'] !== [];
+        $report['creation_review_pending'] = $state['creation_reviews'] !== [];
         if (! $preview) {
             if (! $report['budget_exhausted'] && ! $collectionInterrupted && ! $report['queue_incomplete'] && $scan['newest']) {
                 $state['eva_cursor'] = max((int) ($state['eva_cursor'] ?? 0), $scan['newest']);
             }
-            update_option(self::LINKS, $links, false);
-            if (get_option(self::LINKS, []) !== $links) {
-                // Pending state and old cursor remain available for source_uuid recovery.
-                throw new RuntimeException('Не вдалося зберегти зв’язки EVA');
-            }
+            $this->persistLinks($links);
             $this->persistPending($state);
         }
         return $report;
+    }
+
+    private function persistLinks(array $links): void
+    {
+        update_option(self::LINKS, $links, false);
+        if (get_option(self::LINKS, []) !== $links) {
+            throw new RuntimeException('Не вдалося зберегти зв’язки EVA');
+        }
     }
 
     /** Persist and verify before work; false from update_option also means unchanged. */
@@ -234,7 +281,11 @@ final class Maruderm_Eva_Order_Synchronizer
 
     private function reconcile(object $client, array &$links, array &$state, bool $preview, bool &$collectionInterrupted): array
     {
-        $open = array_keys(array_filter($links, fn($l) => empty($l['closed'])));
+        $reviews = $state['creation_reviews'] ?? [];
+        $reserved = array_column($this->reviewLinks($reviews), 'crm');
+        $unknownReviewIdentity = count($reserved) !== count($reviews);
+        $open = array_keys(array_filter(array_diff_key($links, $reviews),
+            static fn($l) => empty($l['closed']) && ! in_array((int) ($l['crm'] ?? 0), $reserved, true)));
         sort($open);
         $start = (string) ($state['reconcile_after'] ?? '');
         $queue = array_merge(array_filter($open, fn($id) => strcmp((string) $id, $start) > 0), array_filter($open, fn($id) => strcmp((string) $id, $start) <= 0));
@@ -247,6 +298,12 @@ final class Maruderm_Eva_Order_Synchronizer
             try {
                 for ($step = 0; $step < 2; $step++) {
                     [$crm, $eva] = $this->pair($client, $crmId, $evaId);
+                    if ($unknownReviewIdentity && (string) ($crm['source_uuid'] ?? '') === '') {
+                        // A UUID-less manually linked CRM order cannot be distinguished
+                        // from an unresolved create whose CRM identity was never returned.
+                        $row += ['action' => 'review', 'reason' => 'Непідтверджене створення KeyCRM: ручний зв’язок потребує перевірки'];
+                        break;
+                    }
                     $decision = Maruderm_Eva_Order_Policy::decide($crm, $eva);
                     if (isset($state['import_holds'][$evaId])) {
                         $evaTtn = Maruderm_Eva_Order_Policy::sourceTracking($eva);
@@ -426,11 +483,36 @@ final class Maruderm_Eva_Order_Synchronizer
 
     private function crmBySourceUuid(object $client, string $evaId): ?array
     {
-        $list = $client->crm('GET', '/order?limit=50&filter[source_id]=' . Maruderm_Eva_Order_Policy::SOURCE_ID . '&filter[source_uuid]=' . rawurlencode($evaId));
-        $matches = array_values(array_filter($list['data'] ?? [], fn($o) => (string) ($o['source_uuid'] ?? '') === $evaId
-            && (int) ($o['source_id'] ?? 0) === Maruderm_Eva_Order_Policy::SOURCE_ID));
-        if (count($matches) > 1) { throw new RuntimeException('Кілька замовлень KeyCRM з одним номером EVA'); }
-        return $matches[0] ?? null;
+        $list = $client->crm('GET', '/order?limit=50&filter[source_id]=' . Maruderm_Eva_Order_Policy::SOURCE_ID . '&filter[source_uuid]=' . rawurlencode($evaId) . '&page=1');
+        $rows = $list['data'] ?? null;
+        // An exact unique identity must fit in a single complete page. Missing or
+        // contradictory pagination, unfiltered rows or multiple results are not absence.
+        if (! is_array($rows) || ! array_is_list($rows) || count($rows) > 1
+            || Maruderm_Eva_Create_Evidence::positiveInt($list['last_page'] ?? null) !== 1
+            || (array_key_exists('current_page', $list) && Maruderm_Eva_Create_Evidence::positiveInt($list['current_page']) !== 1)
+            || (array_key_exists('total', $list) && ! (is_int($list['total']) || is_string($list['total'])))
+            || (array_key_exists('total', $list) && (string) $list['total'] !== (string) count($rows))) {
+            throw new RuntimeException('Неоднозначний або неповний пошук KeyCRM за source_uuid');
+        }
+        if ($rows === []) { return null; }
+        $order = $rows[0];
+        if (! is_array($order) || ($order['source_uuid'] ?? null) !== $evaId
+            || Maruderm_Eva_Create_Evidence::positiveInt($order['source_id'] ?? null) !== Maruderm_Eva_Order_Policy::SOURCE_ID
+            || Maruderm_Eva_Create_Evidence::positiveInt($order['id'] ?? null) === null) {
+            throw new RuntimeException('Невідповідність ідентифікатора при пошуку KeyCRM');
+        }
+        return $order;
+    }
+
+    /** IDs with unresolved create verification may not be adopted under another source ID. */
+    private function reviewLinks(array $reviews): array
+    {
+        $reserved = [];
+        foreach ($reviews as $id => $review) {
+            $crm = is_array($review) ? Maruderm_Eva_Create_Evidence::positiveInt($review['crm_id'] ?? null) : null;
+            if ($crm !== null) { $reserved[$id] = ['crm' => $crm, 'closed' => false]; }
+        }
+        return $reserved;
     }
 
     private function unlinkedCrmOrders(object $client, array $links): array
@@ -487,26 +569,54 @@ final class Maruderm_Eva_Order_Synchronizer
         return $names[0];
     }
 
-    /** KeyCRM rejects a duplicate source_uuid, and an uncertain outcome is resolved by the next run's lookup. */
-    private function create(object $client, array $payload): int
+    /** Persist immutable intent before POST. An uncertain attempt can only be read back. */
+    private function create(object $client, array $payload, array &$state): int
     {
-        $client->crm('POST', '/order', $payload);
-        $created = $this->crmBySourceUuid($client, $payload['source_uuid']);
-        if (! $created) { throw new RuntimeException('Замовлення KeyCRM не знайдено після створення'); }
-        $verified = $client->crm('GET', '/order/' . (int) $created['id'] . '?include=products.offer');
-        $skus = array_map(fn($p) => (string) ($p['offer']['sku'] ?? $p['sku'] ?? ''), $verified['products'] ?? []);
-        sort($skus);
-        $expected = array_column($payload['products'], 'sku');
-        sort($expected);
-        $names = array_map(fn($p) => [(string) ($p['offer']['sku'] ?? $p['sku'] ?? ''), (string) ($p['name'] ?? '')], $verified['products'] ?? []);
-        $expectedNames = array_map(fn($p) => [$p['sku'], $p['name']], $payload['products']);
-        sort($names);
-        sort($expectedNames);
-        if ($skus !== $expected || $names !== $expectedNames || abs((float) ($verified['grand_total'] ?? 0) - (float) $payload['payments'][0]['amount']) > 0.009) {
-            throw new RuntimeException('Замовлення KeyCRM #' . (int) $created['id'] . ' створено з розбіжностями: перевірте вручну');
+        $expected = Maruderm_Eva_Create_Evidence::expected($payload);
+        $evaId = $expected['source_uuid'];
+        if (array_key_exists($evaId, $state['creation_reviews'])) {
+            throw new RuntimeException('Створення KeyCRM вже очікує підтвердження');
         }
-        wc_get_logger()->info(sprintf('EVA %s → KeyCRM #%d created', $payload['source_uuid'], (int) $created['id']), ['source' => self::LOG]);
-        return (int) $created['id'];
+        $state['creation_reviews'][$evaId] = ['expected' => $expected, 'since' => time()];
+        $this->persistPending($state);
+        $response = $client->crm('POST', '/order', $payload);
+        if (array_key_exists('id', $response)) {
+            $id = Maruderm_Eva_Create_Evidence::positiveInt($response['id']);
+            if ($id === null) { throw new RuntimeException('Некоректний ідентифікатор створення KeyCRM'); }
+            $state['creation_reviews'][$evaId]['crm_id'] = $id;
+            $this->persistPending($state);
+        }
+        $id = $this->verifyCreationReview($client, $evaId, $state, false);
+        wc_get_logger()->info(sprintf('EVA %s → KeyCRM #%d created', $evaId, $id), ['source' => self::LOG]);
+        return $id;
+    }
+
+    /** Retry by exact original identity and expectation. No provider mutation or absence-to-POST fallback. */
+    private function verifyCreationReview(object $client, string $evaId, array &$state, bool $preview): int
+    {
+        $review = $state['creation_reviews'][$evaId] ?? null;
+        $expected = is_array($review) ? ($review['expected'] ?? null) : null;
+        if (! is_array($expected) || ($expected['source_uuid'] ?? null) !== $evaId
+            || ($expected['source_id'] ?? null) !== Maruderm_Eva_Order_Policy::SOURCE_ID) {
+            throw new RuntimeException('Немає точних доказів створення KeyCRM');
+        }
+        $known = Maruderm_Eva_Create_Evidence::positiveInt($review['crm_id'] ?? null);
+        if (array_key_exists('crm_id', $review) && $known === null) { throw new RuntimeException('Некоректний ідентифікатор створення KeyCRM'); }
+        $found = $this->crmBySourceUuid($client, $evaId);
+        if (! $found) { throw new RuntimeException('Замовлення KeyCRM не знайдено після створення'); }
+        $id = Maruderm_Eva_Create_Evidence::positiveInt($found['id']);
+        if ($id === null || ($known !== null && $known !== $id)) {
+            throw new RuntimeException('Невідповідність ідентифікатора створення KeyCRM');
+        }
+        if ($known === null) {
+            $state['creation_reviews'][$evaId]['crm_id'] = $id;
+            if (! $preview) { $this->persistPending($state); }
+        }
+        $verified = $client->crm('GET', '/order/' . $id . '?include=products.offer');
+        if (! Maruderm_Eva_Create_Evidence::matches($expected, $verified, $id)) {
+            throw new RuntimeException('Замовлення KeyCRM створено з розбіжностями: потрібна точна перевірка');
+        }
+        return $id;
     }
 
     private function outOfTime(): bool
@@ -516,13 +626,16 @@ final class Maruderm_Eva_Order_Synchronizer
 
     private static function cleanRun(mixed $report): bool
     {
-        return self::completedObservedRun($report) && ! in_array('error', array_column($report['orders'], 'action'), true);
+        return self::completedObservedRun($report)
+            && (! array_key_exists('creation_review_pending', $report) || $report['creation_review_pending'] === false)
+            && ! in_array('error', array_column($report['orders'], 'action'), true);
     }
 
     private static function completedObservedRun(mixed $report): bool
     {
         if (! is_array($report) || ($report['preview'] ?? null) !== false || ! is_array($report['orders'] ?? null)
             || ! array_is_list($report['orders'])) { return false; }
+        if (array_key_exists('creation_review_pending', $report) && ! is_bool($report['creation_review_pending'])) { return false; }
         foreach (['budget_exhausted', 'collection_interrupted', 'discovery_incomplete', 'queue_incomplete'] as $flag) {
             if (array_key_exists($flag, $report) && $report[$flag] !== false) { return false; }
         }
@@ -540,9 +653,25 @@ final class Maruderm_Eva_Order_Synchronizer
         $verified = self::checkedTimestamp($last, $now);
         $holds = array_key_exists('import_holds', $state) ? $state['import_holds'] : ($verified !== null ? [] : null);
         $retry = array_key_exists('retry', $state) ? $state['retry'] : ($verified !== null ? [] : null);
+        $reviews = array_key_exists('creation_reviews', $state) ? $state['creation_reviews'] : [];
+        $dates = $state['import_hold_since'] ?? [];
+        if (! is_array($reviews) || (array_key_exists('import_holds', $state) && ! is_array($holds))) { $holds = null; }
+        elseif (is_array($holds) || $reviews !== []) {
+            $holds = is_array($holds) ? $holds : [];
+            if (! is_array($dates)) { $dates = []; }
+            foreach ($reviews as $id => $review) {
+                $started = is_array($review) ? ($review['since'] ?? null) : null;
+                if (array_key_exists($id, $holds)) {
+                    $prior = $dates[$id] ?? null;
+                    $started = is_int($prior) && is_int($started) ? min($prior, $started) : null;
+                }
+                $holds[$id] = true;
+                // Unknown original age remains unknown, not a newly invented timestamp.
+                $dates[$id] = $started;
+            }
+        }
         $oldest = null;
         if (is_array($holds) && $holds !== []) {
-            $dates = $state['import_hold_since'] ?? [];
             $oldest = $now;
             foreach ($holds as $id => $_) {
                 $started = is_array($dates) ? ($dates[$id] ?? null) : null;
@@ -582,7 +711,8 @@ final class Maruderm_Eva_Order_Synchronizer
         $state = is_array($state) ? $state : [];
         $discoveryIncomplete = isset($state['discovery_progress']);
         $pending = is_array($state['collection_pending'] ?? null) ? count($state['collection_pending']) : null;
-        $warning = ! empty($state['review']) || ! empty($state['error']) || $discoveryIncomplete;
+        $creationReviews = is_array($state['creation_reviews'] ?? null) ? count($state['creation_reviews']) : null;
+        $warning = ! empty($state['review']) || ! empty($state['error']) || $discoveryIncomplete || ! empty($state['creation_reviews']);
         $screen = function_exists('get_current_screen') ? get_current_screen() : null;
         $orders = in_array($screen->id ?? '', ['woocommerce_page_wc-orders', 'edit-shop_order'], true);
         if (! $warning && (! $orders || ! get_option(self::ENABLED, false))) { return; }
@@ -596,6 +726,7 @@ final class Maruderm_Eva_Order_Synchronizer
             . ' · Найдавніший: ' . $oldest
             . ' · Повторні спроби без призупинення: ' . ($summary['retry_without_hold'] ?? 'невідомо')
             . ' · Необроблені виявлені замовлення: ' . ($pending ?? 'невідомо')
+            . ' · Непідтверджене створення KeyCRM: ' . ($creationReviews ?? 'невідомо')
             . ($discoveryIncomplete ? ' · Неповний пошук EVA: автоматичну обробку призупинено' : '')
             . ' · Остання успішна перевірка: ' . ($at !== null ? gmdate('Y-m-d H:i:s', $at) . ' UTC' : 'невідомо')
         ) . '</p>';

@@ -113,16 +113,49 @@ completed observer attempt. The operator notice shows a blocked discovery and ag
 historical verified timestamps retain their previous value. These safety controls were evaluated against
 offline fake clients, not a new production order or a live 1,001-row listing.
 
+### Post-create verification and unresolved review
+
+The offline KeyCRM OpenAPI 1.2.0 reference documents exact `source_id`/`source_uuid` filters,
+paginated order lists, product line `sku`, `name`, `price`, `quantity`, and UTC `ordered_at`.
+The existing integration uses the `data`/ `last_page` list and `grand_total` response fields.
+An exact unique UUID lookup accepts only a complete single page with zero or one exact identity
+and valid positive IDs; multiple pages, contradictory metadata, unrelated or malformed rows are
+not proof of absence. The actual live response shape remains to be independently verified before
+release; missing fields are never synthesized.
+
+Before POST the importer persists and reads back the original submitted, sanitized evidence in
+`creation_reviews`: source and UUID, exact UTC instant, exact line multiset (SKU, name, whole quantity,
+unit price in UAH minor units), total minor units and first-observed time. No buyer name, phone,
+email or address is retained here. Linked and direct SKUs must agree when both exist. Numeric
+values are accepted only when they represent exact whole units or exact cents, not rounded
+sub-cent/fractional values. UTC bare timestamps and explicitly UTC second-precision timestamps
+are compared without timezone guessing. Unknown or missing values are unresolved. Monetary
+comparison uses the submitted source amounts, not a conversion, payout or payment-status claim.
+
+The returned positive CRM ID is pinned when available; subsequent lookup must identify the same
+source/UUID/ID. The exact detail readback must match the original submitted evidence, not a remapped
+later EVA order. An uncertain POST, missing lookup, mismatch, or response error retains a durable
+read-only review. An empty lookup after a possible POST never permits a blind second POST. The
+review has an independent bounded recheck queue, not dependent on another EVA update; it stays
+visible as an aggregate hold and prevents a clean result. Once exact readback is confirmed, the
+link must be durably recorded before clearing the original review. Unresolved source IDs and
+known CRM IDs are excluded from reconciliation, adoption and subsequent status/payment writes;
+manual adoption and UUID-less manual-link reconciliation are also blocked when a create review
+has unknown CRM identity and the manual record cannot be distinguished. Complete discovery can still advance independently
+because the unresolved ID is durably owned by its separate review queue.
+
 ### Remaining release blockers
 
-This is discovery safety work, not a complete end-to-end import repair. Before any live release, separately
-verify authoritative KeyCRM source-UUID lookup coverage (including pagination/ambiguous or missing results),
-verify exact post-create quantity/unit price/time and source identity, and keep uncertain creation in a
-durable unresolved verification state rather than linking on the next run without rechecking the original
-expectation. The existing SKU/name/total readback alone is insufficient. The deadline/lock must also be
-checked immediately before a potentially side-effecting POST, including after expensive offer resolution
-and the final source read. These pre-existing paths are not fixed by this discovery change. No live rollout,
-historical replay or order/payment/shipment actions are authorized by an offline test result.
+This candidate does not prove historical imports or source mapping are correct: original evidence
+describes the submitted payload, and older links/attempts may lack this evidence. Do not recreate
+expectation from changed source data or retrospectively adjust their payment or time. Verify
+documented actual KeyCRM lookup/readback fields and currency semantics against authorized sanitized
+read-only evidence before rollout, including any source mapping anomalies. The initial native
+KeyCRM New-order automations may fire on a POST even if subsequent verification fails; this
+review does not prevent or undo that initial effect. The deadline/lock must also be checked
+immediately before a potentially side-effecting POST, including after offer resolution and final
+source read. Stable EVA provider continuation remains unverified and overflowing discovery blocks.
+No live rollout, historical replay or order/payment/shipment actions are authorized by an offline test result.
 
 The existing WooCommerce Orders admin notice (capability `manage_woocommerce`) shows the local count of
 open import holds, the oldest hold age when known, the count of retries not already counted as holds, and the last

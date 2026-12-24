@@ -23,7 +23,7 @@ function get_posts($args) { return $GLOBALS['wc_ids'] ?? [100, 101]; }
 function wc_get_product($id) { return new WC_Product($id); }
 function pll_get_post_language($id, $field = '') { return $id === 101 ? 'ru' : 'uk'; }
 function get_post_status($id) { return $GLOBALS['wc_parent_status'] ?? 'publish'; }
-function update_option($name, $value, $autoload = null) { if ((! empty($GLOBALS['fixture_fail_state_write']) && $name === Maruderm_Eva_Order_Synchronizer::STATE) || (! empty($GLOBALS['fixture_fail_links_write']) && $name === Maruderm_Eva_Order_Synchronizer::LINKS)) { return false; } $GLOBALS['options'][$name] = $value; return true; }
+function update_option($name, $value, $autoload = null) { if ((! empty($GLOBALS['fixture_fail_state_write']) && $name === Maruderm_Eva_Order_Synchronizer::STATE) || (! empty($GLOBALS['fixture_fail_links_write']) && $name === Maruderm_Eva_Order_Synchronizer::LINKS) || (! empty($GLOBALS['fixture_fail_review_write']) && $name === Maruderm_Eva_Order_Synchronizer::STATE && ! empty($value['creation_reviews']))) { return false; } $GLOBALS['options'][$name] = $value; return true; }
 function add_option($name, $value, $d = '', $a = null) { if (isset($GLOBALS['options'][$name])) { return false; } $GLOBALS['options'][$name] = $value; return true; }
 function wp_generate_uuid4() { return 'lock'; }
 function maybe_serialize($v) { return serialize($v); }
@@ -208,6 +208,8 @@ final class Fixture {
             $id = $this->nextId++;
             $this->crm[$id] = crm($id, 1, $body['source_uuid']);
             $this->crm[$id]['products'] = $body['products'];
+            $this->crm[$id]['ordered_at'] = $body['ordered_at'];
+            $this->crm[$id]['grand_total'] = $body['payments'][0]['amount'];
             return ['id' => $id];
         }
         if (preg_match('#^/order/(\d+)/payment/(\d+)$#', $path, $m)) {
@@ -628,14 +630,16 @@ $s->sync($f, false);
 check(count($f->writes) === 1, 'Payment-control retry is idempotent');
 $wrongNameClient = new class {
     public function crm($method, $path, $body = null) {
-        $order = ['id' => 100, 'source_id' => 9, 'source_uuid' => '8-1', 'grand_total' => 615.0,
-            'products' => [['sku' => '8682397030758', 'name' => 'Repair Cream']]];
-        return str_starts_with($path, '/order?') ? ['data' => [$order]] : $order;
+        $order = ['id' => 100, 'source_id' => 9, 'source_uuid' => '8-1', 'grand_total' => 615.0, 'ordered_at' => '2026-10-20 08:00:00',
+            'products' => [['sku' => '8682397030758', 'name' => 'Repair Cream', 'quantity' => 1, 'price' => 615.0]]];
+        if ($method === 'POST') { return ['id' => 100]; }
+        return str_starts_with($path, '/order?') ? ['data' => [$order], 'last_page' => 1] : $order;
     }
 };
 $create = new ReflectionMethod(Maruderm_Eva_Order_Synchronizer::class, 'create');
 try {
-    $create->invoke(new Maruderm_Eva_Order_Synchronizer(), $wrongNameClient, Maruderm_Eva_Order_Mapper::payload(eva(), $offers));
+    $createState = ['creation_reviews' => []];
+    $create->invokeArgs(new Maruderm_Eva_Order_Synchronizer(), [$wrongNameClient, Maruderm_Eva_Order_Mapper::payload(eva(), $offers), &$createState]);
     check(false, 'English name in CRM read-back must be reported');
 } catch (RuntimeException $e) { check(str_contains($e->getMessage(), 'розбіжностями'), 'Read-back detects name mismatch despite correct SKU and total'); }
 
@@ -805,7 +809,7 @@ $GLOBALS['fixture_fail_links_write'] = true;
 try { $s->sync($f,false); check(false,'Unverified link persistence may not commit cursor'); }
 catch (RuntimeException $e) {
     $state = get_option($stateKey,[]);
-    check(isset($state['collection_pending']['8-fixture-link-save']) && ! isset($state['eva_cursor'])
+    check(isset($state['collection_pending']['8-fixture-link-save'],$state['creation_reviews']['8-fixture-link-save']) && ! isset($state['eva_cursor'])
         && count(array_filter($inner->writes,fn($w)=>$w[0]==='crm' && $w[1]==='POST'))===1,
         'Link persistence failure leaves pending ID and old cursor for exact source_uuid recovery');
 }
@@ -815,5 +819,187 @@ $r = $s->sync($f,false);
 check(isset(get_option(Maruderm_Eva_Order_Synchronizer::LINKS)['8-fixture-link-save'])
     && get_option($stateKey)['collection_pending']===[] && count(array_filter($inner->writes,fn($w)=>$w[0]==='crm' && $w[1]==='POST'))===1,
     'Pending link is recovered after restart without duplicate create');
+
+
+// Post-create evidence: synthetic remote writes only; immutable original
+// expectation is persisted before an attempt and resolved by read-only lookup.
+final class CreateReadbackFixture
+{
+    public string $readbackFault = '';
+    public string $lookupFault = '';
+    public string $lookupAfterPostFault = '';
+    public string $postFault = '';
+    public int $attempts = 0;
+    public array $readbacks = [];
+    public function __construct(public Fixture $inner) {}
+    public function eva($m,$p,$b=null): array { return $this->inner->eva($m,$p,$b); }
+    public function crm($m,$p,$b=null): array
+    {
+        if ($m === 'POST' && $p === '/order') {
+            $this->attempts++;
+            $review = get_option(Maruderm_Eva_Order_Synchronizer::STATE,[])['creation_reviews'][$b['source_uuid']] ?? null;
+            check(is_array($review) && ($review['expected']['source_uuid'] ?? null) === $b['source_uuid'],
+                'Intent evidence is durably stored before synthetic POST');
+            if ($this->postFault === 'lost_before_response') { throw new RuntimeException('Fixture unknown POST outcome'); }
+            $r = $this->inner->crm($m,$p,$b);
+            if ($this->postFault === 'lost_after_create') { throw new RuntimeException('Fixture created then response lost'); }
+            if ($this->postFault === 'invalid_id') { return ['id'=>true]; }
+            return $r;
+        }
+        if ($m === 'GET' && str_starts_with($p,'/order?') && str_contains($p,'filter[source_uuid]')) {
+            $fault = $this->attempts > 0 && $this->lookupAfterPostFault !== '' ? $this->lookupAfterPostFault : $this->lookupFault;
+            if ($fault !== '') {
+                preg_match('/filter\[source_uuid\]=([^&]+)/',$p,$parts);
+                $uuid = rawurldecode($parts[1]);
+                $row = ['id'=>100,'source_id'=>9,'source_uuid'=>$uuid];
+                return match($fault) {
+                    'missing_data' => ['last_page'=>1],
+                    'nonlist' => ['data'=>['row'=>$row],'last_page'=>1],
+                    'missing_page' => ['data'=>[]],
+                    'next_page' => ['data'=>[],'last_page'=>2],
+                    'wrong_page' => ['data'=>[],'last_page'=>1,'current_page'=>2],
+                    'wrong_total' => ['data'=>[],'last_page'=>1,'total'=>1],
+                    'duplicate' => ['data'=>[$row,$row],'last_page'=>1],
+                    'wrong_uuid' => ['data'=>[array_replace($row,['source_uuid'=>'wrong'])],'last_page'=>1],
+                    'wrong_source' => ['data'=>[array_replace($row,['source_id'=>2])],'last_page'=>1],
+                    'bad_id' => ['data'=>[array_replace($row,['id'=>true])],'last_page'=>1],
+                    default => throw new LogicException('Unknown lookup fixture'),
+                };
+            }
+        }
+        $r = $this->inner->crm($m,$p,$b);
+        if ($m !== 'GET' || ! str_contains($p,'?include=products.offer')) { return $r; }
+        $this->readbacks[] = $p;
+        switch ($this->readbackFault) {
+            case 'same_total': $r['products'][0]['quantity']=1; $r['products'][0]['price']=200; break;
+            case 'missing_quantity': unset($r['products'][0]['quantity']); break;
+            case 'missing_price': unset($r['products'][0]['price']); break;
+            case 'missing_time': unset($r['ordered_at']); break;
+            case 'shifted_time': $r['ordered_at']='2026-10-20 06:00:00'; break;
+            case 'wrong_name': $r['products'][0]['name']='Wrong name'; break;
+            case 'wrong_id': $r['id']=999; break;
+            case 'wrong_uuid': $r['source_uuid']='wrong'; break;
+            case 'wrong_source': $r['source_id']=2; break;
+            case 'conflicting_sku': $r['products'][0]['offer']=['sku'=>'wrong']; break;
+            case 'fractional_quantity': $r['products'][0]['quantity']='2.5'; break;
+            case 'subcent_price': $r['products'][0]['price']='100.001'; break;
+            case 'missing_total': unset($r['grand_total']); break;
+            case 'explicit_utc': $r['ordered_at']='2026-10-20T08:00:00Z'; $r['products'][0]['quantity']='2.000';
+                $r['products'][0]['price']='100.0000'; $r['products'][0]['offer']=['sku'=>$r['products'][0]['sku']];
+                unset($r['products'][0]['sku']); $r['grand_total']='200.00'; break;
+        }
+        return $r;
+    }
+}
+function newCreateFixture(): array
+{
+    [$inner,$s] = fresh();
+    $id = '8-fixture-verification';
+    $inner->eva[$id] = eva($id,1,['price'=>200.0,'items'=>[['id'=>'i1','article'=>'8682397030758','sku'=>'2597589','quantity'=>2,'price'=>'100.00','name'=>'Крем']]]);
+    return [new CreateReadbackFixture($inner),$s,$id];
+}
+foreach (['same_total','missing_quantity','missing_price','missing_time','shifted_time','wrong_name','wrong_id','wrong_uuid','wrong_source',
+    'conflicting_sku','fractional_quantity','subcent_price','missing_total'] as $fault) {
+    [$f,$s,$id] = newCreateFixture();
+    $f->readbackFault = $fault;
+    $r = $s->sync($f,false);
+    $state = get_option($stateKey,[]);
+    $review = $state['creation_reviews'][$id] ?? null;
+    $expected = $review['expected'] ?? [];
+    check($r['creation_review_pending'] && ! $cleanRun->invoke(null,$r) && $f->attempts===1
+        && ! isset(get_option(Maruderm_Eva_Order_Synchronizer::LINKS,[])[$id]),
+        'Create mismatch remains unresolved and unlinked: '.$fault);
+    check(($review['crm_id'] ?? null)===100 && ($expected['ordered_at'] ?? null)==='2026-10-20 08:00:00'
+        && ($expected['lines'][0][2] ?? null)===2 && ($expected['lines'][0][3] ?? null)===10000
+        && ($expected['total_cents'] ?? null)===20000 && ! array_key_exists('buyer',$expected) && ! array_key_exists('shipping',$expected),
+        'Original sanitized quantity/unit/time/total evidence retained: '.$fault);
+    // Simulate an existing link from interrupted persistence, and a state that would
+    // ordinarily trigger downstream EVA status update. No such action while unresolved.
+    $GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::LINKS] = [$id=>['crm'=>100,'closed'=>false]];
+    $f->inner->crm[100]['status_id']=8;
+    $f->inner->crm[100]['shipping']['tracking_code']='20400000000000';
+    $f->inner->eva[$id]['status']=11;
+    $f->inner->eva[$id]['items'][0]['quantity']=1;
+    $f->inner->eva[$id]['items'][0]['price']='200.00';
+    $f->inner->evaListOnly=[];
+    $writes = count($f->inner->writes);
+    $r = $s->sync($f,false);
+    check(get_option($stateKey)['creation_reviews'][$id]['expected']===$expected && $r['creation_review_pending']
+        && $f->attempts===1 && count($f->inner->writes)===$writes,
+        'Read-only retry retains original evidence and excludes unresolved status/payment reconciliation: '.$fault);
+    $health = Maruderm_Eva_Order_Synchronizer::healthSummary(get_option($stateKey),time());
+    check($health['open_holds']===1 && $health['oldest_hold_age_seconds']!==null, 'Unresolved create is an observable durable hold: '.$fault);
+    $obs=Maruderm_Eva_Order_Synchronizer::observerSummary(get_option($stateKey)+['last_run'=>$r,'checked_at'=>gmdate('c')],time());
+    check($obs['open_holds']===1 && $obs['observed_sync_at']!==null && ! $cleanRun->invoke(null,$r),
+        'Completed read-only review remains observable without green verification: '.$fault);
+    $previewBefore = $GLOBALS['options'];
+    $s->sync($f,true);
+    check($GLOBALS['options']===$previewBefore && count($f->inner->writes)===$writes,'Unresolved preview persists nothing: '.$fault);
+    // Positive readback of original data permits linking, with existing manager push disabled.
+    $f->readbackFault='';
+    $GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::PUSH]=false;
+    $r = $s->sync($f,false);
+    check(! $r['creation_review_pending'] && get_option($stateKey)['creation_reviews']===[]
+        && get_option(Maruderm_Eva_Order_Synchronizer::LINKS)[$id]['crm']===100 && $f->attempts===1
+        && count($f->inner->writes)===$writes,
+        'Matching original readback clears review without duplicate create: '.$fault);
+}
+[$f,$s,$id] = newCreateFixture();
+$f->readbackFault='explicit_utc';
+$r=$s->sync($f,false);
+check(! $r['creation_review_pending'] && $f->attempts===1 && isset(get_option(Maruderm_Eva_Order_Synchronizer::LINKS)[$id]),
+    'Exact numeric strings, linked SKU and explicit UTC normalize without guessing values');
+foreach (['missing_data','nonlist','missing_page','next_page','wrong_page','wrong_total','duplicate','wrong_uuid','wrong_source','bad_id'] as $fault) {
+    [$f,$s,$id] = newCreateFixture();$f->lookupFault=$fault;
+    $r=$s->sync($f,false);
+    check($f->attempts===0 && $f->inner->writes===[] && isset(get_option($stateKey)['retry'][$id])
+        && ! isset(get_option(Maruderm_Eva_Order_Synchronizer::LINKS,[])[$id]) && ! $cleanRun->invoke(null,$r),
+        'Malformed/ambiguous/incomplete UUID lookup is never evidence of absence: '.$fault);
+}
+[$f,$s,$id] = newCreateFixture();$f->lookupAfterPostFault='next_page';
+$r=$s->sync($f,false);
+check($r['creation_review_pending'] && $f->attempts===1 && get_option($stateKey)['creation_reviews'][$id]['crm_id']===100,
+    'Incomplete lookup after synthetic POST retains known response ID and durable intent');
+$s->sync($f,false);
+check($f->attempts===1 && count($f->inner->writes)===1,'Incomplete post-create lookup does not retry POST');
+foreach (['lost_before_response','lost_after_create','invalid_id'] as $fault) {
+    [$f,$s,$id]=newCreateFixture();$f->postFault=$fault;
+    $r=$s->sync($f,false);
+    check($r['creation_review_pending'] && $f->attempts===1 && isset(get_option($stateKey)['creation_reviews'][$id]),
+        'Unknown POST outcome is retained as unresolved intent: '.$fault);
+    $f->postFault='';$f->inner->evaListOnly=[];
+    $r=$s->sync($f,false);
+    check($f->attempts===1,'Unknown POST outcome never posts a second time: '.$fault);
+    if ($fault==='lost_before_response') {
+        check($r['creation_review_pending'] && $f->inner->writes===[],'Empty lookup after uncertain POST is read-only hold, not permission to create');
+    } else {
+        check(! $r['creation_review_pending'] && isset(get_option(Maruderm_Eva_Order_Synchronizer::LINKS)[$id]) && count($f->inner->writes)===1,
+            'Exact original readback resolves a lost/malformed response without duplicate create');
+    }
+}
+[$f,$s,$id]=newCreateFixture();$f->readbackFault='wrong_name';$s->sync($f,false);
+$f->inner->crm[101]=$f->inner->crm[100];$f->inner->crm[101]['id']=101;unset($f->inner->crm[100]);$f->readbackFault='';
+$r=$s->sync($f,false);
+check($r['creation_review_pending'] && get_option($stateKey)['creation_reviews'][$id]['crm_id']===100 && $f->attempts===1
+    && !isset(get_option(Maruderm_Eva_Order_Synchronizer::LINKS,[])[$id]),'A different ID returned for the same UUID cannot replace known create identity');
+[$f,$s,$id]=newCreateFixture();
+$GLOBALS['fixture_fail_review_write']=true;
+try { $s->sync($f,false); check(false,'Unverified create intent persistence must stop'); }
+catch (RuntimeException $e) { check($f->attempts===0 && $f->inner->writes===[], 'No synthetic POST if original expectation persistence fails'); }
+unset($GLOBALS['fixture_fail_review_write']);
+[$f,$s,$id]=newCreateFixture();
+$GLOBALS['options'][$stateKey]=['creation_reviews'=>null];
+try { $s->sync($f,false); check(false,'Corrupt creation review map must block'); }
+catch (RuntimeException $e) { check($f->attempts===0 && $f->inner->writes===[],'Corrupt creation review state cannot be treated as absence'); }
+
+// Unknown create identity must not reconcile an indistinguishable manual link.
+[$f,$s,$id]=newCreateFixture();$f->postFault='lost_before_response';$s->sync($f,false);
+$manual='8-fixture-manual-link';$f->inner->eva[$manual]=eva($manual,1);
+$f->inner->crm[40]=crm(40,2,'');
+$GLOBALS['options'][Maruderm_Eva_Order_Synchronizer::LINKS]=[$manual=>['crm'=>40,'closed'=>false]];
+$f->inner->evaListOnly=[];
+$r=$s->sync($f,false);
+check(array_column($r['orders'],'action','eva')[$manual]==='review' && $f->inner->writes===[] && $f->attempts===1,
+    'Unknown create identity blocks ambiguous UUID-less linked status operations');
 
 echo "EVA order sync: {$checks} checks passed\n";
