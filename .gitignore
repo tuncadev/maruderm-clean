@@ -53,6 +53,7 @@ scripts/*
 !scripts/import-russian-product-translations.php
 !scripts/test-rozetka-shipments.php
 !scripts/test-exact-price-coupon.php
+!scripts/test-azelaic-duo-promotion.php
 !scripts/check-wp-source-ownership.sh
 !scripts/test-wp-source-ownership.sh
 !scripts/test-holiday-sets.php
