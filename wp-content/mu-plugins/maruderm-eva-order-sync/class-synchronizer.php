@@ -44,13 +44,20 @@ final class Maruderm_Eva_Order_Synchronizer
                     $state['review'][$row['eva']] = $row;
                 } else { unset($state['review'][$row['eva']]); }
             }
+            $now = time();
+            self::rememberHistoricalCompletion($state, $now);
             unset($state['error']);
-            $state['checked_at'] = gmdate('c');
+            $state['checked_at'] = gmdate('c', $now);
+            $state['last_attempt_at'] = $state['checked_at'];
+            if (self::completedObservedRun($report)) { $state['last_completed_sync_at'] = $state['checked_at']; }
             if (self::cleanRun($report)) { $state['last_verified_sync_at'] = $state['checked_at']; }
             $state['last_run'] = $report;
             update_option(self::STATE, $state, false);
         } catch (Throwable $e) {
             $state = get_option(self::STATE, []);
+            $now = time();
+            self::rememberHistoricalCompletion($state, $now);
+            $state['last_attempt_at'] = gmdate('c', $now);
             $state['error'] = $e->getMessage();
             update_option(self::STATE, $state, false);
             wc_get_logger()->error($e->getMessage(), ['source' => self::LOG]);
@@ -445,21 +452,78 @@ final class Maruderm_Eva_Order_Synchronizer
         ];
     }
 
-    /** An observer needs the last completed attempt, even when that attempt recorded order errors. */
+    /** Preserve legacy historical timestamps before replacing the previous run report. */
+    private static function rememberHistoricalCompletion(array &$state, int $now): void
+    {
+        $completed = self::lastCompletedTimestamp($state, $now);
+        if ($completed !== null && ! array_key_exists('last_completed_sync_at', $state)) {
+            $state['last_completed_sync_at'] = gmdate('c', $completed);
+        }
+        $verified = self::healthSummary($state, $now)['last_verified_sync_at'];
+        if ($verified !== null && ! array_key_exists('last_verified_sync_at', $state)) {
+            $state['last_verified_sync_at'] = gmdate('c', $verified);
+        }
+    }
+
+    private static function lastCompletedTimestamp(array $state, int $now): ?int
+    {
+        $checked = self::checkedTimestamp($state['checked_at'] ?? null, $now);
+        if (array_key_exists('last_completed_sync_at', $state)) {
+            $last = self::checkedTimestamp($state['last_completed_sync_at'], $now);
+            return $last !== null && $checked !== null && $last <= $checked ? $last : null;
+        }
+        // A caught exception does not replace the previous completed report.
+        return self::completedObservedRun($state['last_run'] ?? null) ? $checked : null;
+    }
+
+    /** Current observation eligibility, latest attempt outcome, and distinct historical check times. */
     public static function observerSummary(mixed $state, int $now): array
     {
-        $report = is_array($state) ? ($state['last_run'] ?? null) : null;
-        $hasObservation = self::completedObservedRun($report);
+        $state = is_array($state) ? $state : [];
+        $report = $state['last_run'] ?? null;
+        $checked = self::checkedTimestamp($state['checked_at'] ?? null, $now);
+        $caught = array_key_exists('error', $state);
+        $attemptRecorded = array_key_exists('last_attempt_at', $state);
+        $attempt = $attemptRecorded ? self::checkedTimestamp($state['last_attempt_at'], $now) : ($caught ? null : $checked);
+        $completed = self::lastCompletedTimestamp($state, $now);
+        $observed = null;
+        $outcome = 'unknown';
+        if ($caught) {
+            $outcome = 'exception';
+            if ($checked !== null && $attempt !== null && $attempt < $checked) { $attempt = null; }
+        } elseif ($attempt !== null && $attempt === $checked) {
+            if (self::completedObservedRun($report) && $completed === $checked) {
+                $outcome = self::cleanRun($report) ? 'completed_clean' : 'completed_with_errors';
+                $observed = $attempt;
+            } elseif (is_array($report) && ($report['preview'] ?? null) === false
+                && (($report['budget_exhausted'] ?? null) === true || ($report['collection_interrupted'] ?? null) === true)) {
+                $outcome = 'interrupted';
+            }
+        } else {
+            $attempt = null;
+        }
         return self::healthSummary($state, $now) + [
-            'observed_sync_at' => $hasObservation ? self::checkedTimestamp($state['checked_at'] ?? null, $now) : null,
+            'observed_sync_at' => $observed,
+            'latest_attempt_at' => $attempt,
+            'latest_attempt_outcome' => $outcome,
+            'last_completed_sync_at' => $completed,
         ];
     }
 
     private static function checkedTimestamp(mixed $value, int $now): ?int
     {
-        $at = is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/D', $value)
-            ? strtotime($value) : false;
-        return $at !== false && $at > 0 && $at <= $now ? $at : null;
+        if (! is_string($value) || ! preg_match('/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:Z|[+-]\\d{2}:\\d{2})$/D', $value)) { return null; }
+        // PHP accepts and round-trips out-of-range offsets, so validate them explicitly.
+        if (preg_match('/[+-](\\d{2}):(\\d{2})$/D', $value, $offset)
+            && ((int) $offset[1] > 14 || (int) $offset[2] > 59
+                || ((int) $offset[1] === 14 && (int) $offset[2] !== 0))) { return null; }
+        $normalized = str_ends_with($value, 'Z') ? substr($value, 0, -1) . '+00:00' : $value;
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d\\TH:i:sP', $normalized);
+        $errors = DateTimeImmutable::getLastErrors();
+        if ($date === false || $errors !== false && ($errors['warning_count'] || $errors['error_count'])
+            || $date->format('Y-m-d\\TH:i:sP') !== $normalized) { return null; }
+        $at = $date->getTimestamp();
+        return $at > 0 && $at <= $now ? $at : null;
     }
 
     public function notice(): void
