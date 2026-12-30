@@ -257,11 +257,17 @@ $evaluate = [Maruderm_Eva_Hold_Observer::class, 'evaluate'];
 $sample = static fn($at, $holds = 0, $age = null, $retries = 0) =>
     ['observed_sync_at' => $at, 'open_holds' => $holds, 'oldest_hold_age_seconds' => $age, 'retry_without_hold' => $retries];
 $isolatedSnapshot = $source(['checked_at' => gmdate('c', $now), 'last_verified_sync_at' => $verifiedAt, 'last_run' => $badRun,
-    'retry' => ['8-private' => true], 'import_holds' => [], 'error' => 'do-not-copy@example.test'], $now);
+    'retry' => ['8-private' => true], 'import_holds' => []], $now);
 check($isolatedSnapshot['observed_sync_at'] === $now && $isolatedSnapshot['last_verified_sync_at'] === strtotime($verifiedAt),
     'An error-containing completed check advances observation, not the last successful check');
 check($isolatedSnapshot['retry_without_hold'] === 1 && ! str_contains(json_encode($isolatedSnapshot), 'private')
     && ! str_contains(json_encode($isolatedSnapshot), '@'), 'Observer receives only sanitized local aggregate evidence');
+$legacyCatch = $source(['checked_at' => gmdate('c', $now), 'last_verified_sync_at' => $verifiedAt,
+    'last_run' => $badRun, 'retry' => ['8-private' => true], 'import_holds' => [],
+    'error' => 'do-not-copy@example.test'], $now);
+check($legacyCatch['observed_sync_at'] === null && $legacyCatch['latest_attempt_at'] === null
+    && $legacyCatch['latest_attempt_outcome'] === 'exception' && ! str_contains(json_encode($legacyCatch), '@'),
+    'An exception with no recorded attempt time cannot represent a successful observation or leak details');
 check($source(['checked_at' => gmdate('c', $now), 'last_run' => ['preview' => true, 'orders' => []]], $now)['observed_sync_at'] === null,
     'A preview is not a completed observation');
 foreach ([$budgetRun, ['preview' => false, 'budget_exhausted' => null, 'orders' => []],

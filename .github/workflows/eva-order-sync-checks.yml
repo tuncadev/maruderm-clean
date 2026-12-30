@@ -8,6 +8,7 @@ on:
       - 'wp-content/mu-plugins/maruderm-eva-order-sync/**'
       - 'wp-content/mu-plugins/maruderm-novapay-cod-receipt.php'
       - 'scripts/test-eva-order-sync.php'
+      - 'scripts/test-eva-observer-attempt.php'
       - '.github/workflows/eva-order-sync-checks.yml'
 
 permissions:
@@ -37,3 +38,5 @@ jobs:
           php -l wp-content/mu-plugins/maruderm-novapay-cod-receipt.php
           php -l scripts/test-eva-order-sync.php
           php scripts/test-eva-order-sync.php
+          php -l scripts/test-eva-observer-attempt.php
+          php scripts/test-eva-observer-attempt.php
